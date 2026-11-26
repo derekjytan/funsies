@@ -1,0 +1,10 @@
+*.egg-info/
+*.pyc
+env*/
+.coverage
+.coverage.*
+.tox/
+dist/
+build/
+coverage.xml
+venv/

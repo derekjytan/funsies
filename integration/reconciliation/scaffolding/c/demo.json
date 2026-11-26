@@ -1,0 +1,12 @@
+[
+  {
+    "id": "item_001",
+    "name": "Alpha",
+    "count": 3
+  },
+  {
+    "id": "item_002",
+    "name": "Beta",
+    "count": 7
+  }
+]
