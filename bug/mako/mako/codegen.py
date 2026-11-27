@@ -7,7 +7,6 @@
 """provides functionality for rendering a parsetree constructing into module
 source code."""
 
-from ast import parse
 import time
 import re
 from mako.pygen import PythonPrinter
@@ -825,7 +824,6 @@ class _GenerateRenderMethod(object):
             #                    for c in children
             #                    if isinstance(c, parsetree.ControlLine))):
             #     self.printer.writeline("pass")
-
             if (not children or
                     compat.all(isinstance(c, parsetree.ControlLine)
                                for c in children) and
