@@ -825,10 +825,10 @@ class _GenerateRenderMethod(object):
             #                    if isinstance(c, parsetree.ControlLine))):
             #     self.printer.writeline("pass")
             if (not children or
-                    compat.all(isinstance(c, parsetree.ControlLine)
+                    compat.all(isinstance(c, (parsetree.ControlLine, parsetree.Comment))
                                for c in children) and
                     compat.all((node.is_ternary(c.keyword) or c.isend)
-                               for c in children)):
+                               for c in children if isinstance(c, parsetree.ControlLine))):
                 self.printer.writeline("pass")
 
     def visitText(self, node):

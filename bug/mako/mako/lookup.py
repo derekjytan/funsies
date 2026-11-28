@@ -4,6 +4,7 @@
 # This module is part of Mako and is released under
 # the MIT License: http://www.opensource.org/licenses/mit-license.php
 
+from ntpath import isdir
 import os
 import stat
 import posixpath
@@ -259,11 +260,13 @@ class TemplateLookup(TemplateCollection):
 
                 # when we ask for a template and the path turns out to be a folder
                 # the code should say template not found -> reject it
-                if os.path.isdir(srcfile):
-                    continue
+                # if os.path.isdir(srcfile):
+                #     continue
                 # exists does not separate files from folders 
                 # lookup should only match files 
                 # so we can just skip folders and carry on to the next search directory
+                if os.path.isdir(srcfile):
+                    continue
                 elif os.path.exists(srcfile):
                     return self._load(srcfile, uri)
 

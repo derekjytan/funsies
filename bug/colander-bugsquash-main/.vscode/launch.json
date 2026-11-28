@@ -9,14 +9,10 @@
       "type": "debugpy",
       "request": "launch",
       "module": "pytest",
-      "args": [
-        "${file}",
-        "-v",
-        "--no-cov"
-      ],
+      "args": ["${file}", "-v", "--no-cov"],
       "console": "integratedTerminal",
       "justMyCode": false
-    },
+    }
   ],
   "inputs": [
     {

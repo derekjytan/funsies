@@ -1,0 +1,53 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug a mako test (pytest -k)",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3",
+            "module": "pytest",
+            "args": [
+                "-k",
+                "${input:testName}",
+                "-p",
+                "no:cacheprovider"
+            ],
+            "cwd": "${workspaceFolder}/bug/mako",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "Debug a colander test (pytest -k)",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "${workspaceFolder}/bug/colander-bugsquash-main/venv/bin/python",
+            "module": "pytest",
+            "args": [
+                "tests",
+                "-k",
+                "${input:colanderTest}",
+                "--no-cov",
+                "-p",
+                "no:cacheprovider"
+            ],
+            "cwd": "${workspaceFolder}/bug/colander-bugsquash-main",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ],
+    "inputs": [
+        {
+            "id": "testName",
+            "type": "promptString",
+            "description": "Test name (or part of it) to debug",
+            "default": "commented_blank_control_1"
+        },
+        {
+            "id": "colanderTest",
+            "type": "promptString",
+            "description": "Colander test name (or part of it) to debug",
+            "default": "test_validator_returns_none"
+        }
+    ]
+}

@@ -1,0 +1,24 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug a test (pytest -k)",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3",
+            "module": "pytest",
+            "args": ["-k", "${input:testName}", "-p", "no:cacheprovider"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ],
+    "inputs": [
+        {
+            "id": "testName",
+            "type": "promptString",
+            "description": "Test name (or part of it) to debug",
+            "default": "commented_blank_control_1"
+        }
+    ]
+}

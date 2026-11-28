@@ -257,7 +257,11 @@ class All(object):
                 excs.append(e)
 
         if excs:
-            exc = Invalid(node, [exc.msg for exc in excs])
+            # bug 1 
+            # fix: 
+            # [msg for e in excs for msg in e.messages()]
+            exc = Invalid(node, [msg for e in excs for msg in e.messages()])
+            # exc = Invalid(node, [exc.msg for exc in excs])
             for e in excs:
                 exc.children.extend(e.children)
             raise exc
@@ -1221,6 +1225,8 @@ class Sequence(Positional, SchemaType):
         """
         if appstruct is null:
             return null
+        if appstruct == []:
+            appstruct = [null]
 
         def callback(subnode, subappstruct):
             return subnode.serialize(subappstruct)

@@ -401,7 +401,6 @@ class SourceGenerator(NodeVisitor):
         padding = [None] * (len(node.args) - len(node.defaults))
         for arg, default in zip(node.args, padding + node.defaults):
             write_comma()
-            print(f"arg node:", type(arg).__name__, vars(arg))
             self.visit(arg)
             if default is not None:
                 self.write('=')
@@ -669,8 +668,8 @@ class SourceGenerator(NodeVisitor):
     def visit_NameConstant(self, node):
         self.write(str(node.value))
 
-    def visit_arg(self, node):
-        self.write(node.arg)
+    # def visit_arg(self, node):
+    #     self.write(node.arg)
 
     def visit_Str(self, node):
         self.write(repr(node.s))
