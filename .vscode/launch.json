@@ -2,6 +2,16 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Request replay: current file",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "${workspaceFolder}/integration/request-replay/.venv/bin/python",
+            "program": "${file}",
+            "cwd": "${fileDirname}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
             "name": "Debug a mako test (pytest -k)",
             "type": "debugpy",
             "request": "launch",
