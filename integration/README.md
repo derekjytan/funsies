@@ -1,0 +1,57 @@
+# Integration round
+
+You get a problem statement (README / parts), some data files and/or an HTTP API, and
+you write code that solves it **part by part**. Each new part is revealed after the last
+one works.
+
+Practice projects here: [request-replay/](request-replay/), [bikemap/](bikemap/),
+[packetpost/](packetpost/), [packetpost-2/](packetpost-2/),
+[reconciliation/](reconciliation/), [best-deal-in-town/](best-deal-in-town/).
+
+> Reminder (see [root README](../README.md)): in the interview you open only the cloned
+> project and follow its setup. There are no custom launch configs. To debug a script:
+> open it → Run and Debug → **Python Debugger: Debug Python File**. Use paths relative to the
+> project root.
+
+## The flow for every part
+
+1. **Understand.** Read the prompt and open the data file or API docs. Say back what the
+   input is, what the output should be, and what's ambiguous. Ask the interviewer about anything ambiguous.
+2. **Plan out loud.** A few steps: load → loop → do the thing → print/check.
+3. **Code it simply.** Write what you'd type live: one loop, plain names, no helpers or error
+   handling unless the part asks for it. Write **only what this part needs**, not later parts.
+4. **Run it and check the output** against the expected result in the prompt.
+5. **Next part.** Extend the same code. Don't rewrite it.
+
+## ⚠️ Debugging is part of the integration round: request-replay
+
+Integration isn't only writing code. In **request-replay** the interviewer makes it break
+on purpose, and you must debug it the same way as in the bug round (see [bug/README.md](../bug/README.md)):
+breakpoints, Call Stack, Variables, Watch, no guessing, no prints.
+
+### request-replay flow
+Code: [request-replay/python/](request-replay/python/)
+([part1.py](request-replay/python/part1.py), [part2.py](request-replay/python/part2.py)).
+
+1. **Part 1: write the replayer against `requestlog-charges.json`.** For each entry, send the
+   logged request to `https://{Host}{url}` with its method, headers and body. Compare **only the
+   status code** with the logged `response.code`, because IDs and timestamps vary. Every request is Expected.
+2. **Interviewer: "now run the same code on `requestlog-customer-charges.json`."**
+   Change only the filename. Some requests now print **Unexpected** (4xx instead of 200).
+3. **Debug it, don't guess.**
+   - Set a conditional breakpoint inside the loop on the first failing index (e.g. `i == 2`).
+   - Look at the logged request body in Variables: `customer=cus_7aOW...`. The real response says *no such customer*.
+   - Look at where that ID came from: request 0's logged response body has `id: cus_7aOW...`.
+   - Change the breakpoint to `i == 0`. Put both IDs in Watch: `response.json()['id']` (ours) and
+     `json.loads(d['response']['body'])['id']` (the file's). They're **different**.
+   - Conclusion: request 0 created a **new** customer with a new ID. Request 2 still sends the
+     **old** ID from the file, which doesn't exist on our account. The `ch_...` / `re_...` IDs in
+     the URLs of the later requests fail the same way.
+   - Keep a running NOTES comment block, filled in at each pause. Copy IDs from Watch rather than
+     retyping them, so the fix visibly comes from the evidence. Spoken lines state only what you
+     saw in this session.
+4. **Part 2: fix it in code.** Keep an `id_map` of the file's ID → our ID.
+   - After each response, map `get_id(logged body)` → `get_id(real body)`.
+   - Before each request, swap any mapped IDs in the URL and body.
+   - This works because the log is in order: an ID is always created before it's used.
+   - Rerun on both files. Every request should now be Expected.
