@@ -166,6 +166,9 @@ class SessionRedirectMixin(object):
 
             # Override the original request.
             req = prepared_request
+            
+            if req.body is not None and req._body_position is not None:
+                req.body.seek(req._body_position)
 
             resp = self.send(
                 req,

@@ -19,7 +19,7 @@ import requests
 # so what happened
 # requests 0's response created the id 
 # and then request 2 uses this id
-# so we have request 2 depending on request 0
+# so we have request 2 depending on the customer that request 0 created
 
 # so what does request 0 return 
 # edit breakpoint to i == 0
@@ -27,7 +27,7 @@ import requests
 # response.json()['id'] to get the id from the real response
 # json.loads(d['response']['body'])['id']
 
-# so replay created a new customer with a different id 
+# so replay created a new customer with a different id for request 0 
 # the second request still logs the old id which doesn't exist on the account
 
 # simpler:

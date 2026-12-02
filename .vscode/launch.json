@@ -44,6 +44,23 @@
             "cwd": "${workspaceFolder}/bug/colander-bugsquash-main",
             "console": "integratedTerminal",
             "justMyCode": true
+        },
+        {
+            "name": "Requests: debug current test file (pytest)",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "${workspaceFolder}/bug/requests-master/venv/bin/python",
+            "module": "pytest",
+            "args": [
+                "${file}",
+                "-k",
+                "${input:requestsTest}",
+                "-p",
+                "no:cacheprovider"
+            ],
+            "cwd": "${workspaceFolder}/bug/requests-master",
+            "console": "integratedTerminal",
+            "justMyCode": true
         }
     ],
     "inputs": [
@@ -58,6 +75,12 @@
             "type": "promptString",
             "description": "Colander test name (or part of it) to debug",
             "default": "test_validator_returns_none"
+        },
+        {
+            "id": "requestsTest",
+            "type": "promptString",
+            "description": "Requests test name to debug (leave empty to run the whole file)",
+            "default": ""
         }
     ]
 }

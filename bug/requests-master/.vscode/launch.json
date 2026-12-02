@@ -1,0 +1,20 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // "purpose" makes the editor's "Python Debugger: Debug Python File"
+            // button use this config: run the open test file through pytest
+            // (the Makefile's `py.test tests`), not as a plain script.
+            "name": "Debug current test file (pytest)",
+            "type": "debugpy",
+            "request": "launch",
+            "purpose": ["debug-in-terminal"],
+            "python": "${workspaceFolder}/venv/bin/python",
+            "module": "pytest",
+            "args": ["${file}", "-p", "no:cacheprovider"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ]
+}
