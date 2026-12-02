@@ -38,11 +38,13 @@ def main():
 
     # part 2: for every package, create a shipping label
     labels = {}
+    costs = {}
     for package in packages:
         response = s.post(f"{BASE_URL}/packages/{package['id']}/label", json={})
         data = response.json()
         print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
         labels[package['id']] = data['shipping_label_id']
+        costs[package['id']] = data['shipping_cost_cents']
     # not needed for this part 2 
     print(f"{len(labels)} labels created")
 
@@ -67,36 +69,23 @@ def main():
             elif response.status_code == 410:
                 label = s.post(f"{BASE_URL}/packages/{pid}/label", json={}).json()
                 labels[pid] = label['shipping_label_id']
+                costs[pid] = label['shipping_cost_cents']
                 body['shipping_label_id'] = labels[pid]
             elif response.status_code == 429:
                 time.sleep(int(response.headers['Retry-After']))
             else:
-                print(response.status_code, response.json())
+                # print(response.status_code, response.json())
                 break
 
-
-    # for package in packages:
-    #     pid = package['id']
-    #     body = {"shipping_label_id": labels[pid]}
-    #     while True:
-    #         response = s.post(f"{BASE_URL}/packages/{pid}/ship", json=body)
-    #         if response.status_code == 200:
-    #             print(f"{pid} {response.json()['tracking_number']}")
-    #             break
-    #         error = response.json()['error']
-    #         print(f"{response.status_code} {error['message']}")
-    #         if response.status_code == 429:
-    #             time.sleep(int(response.headers['Retry-After']))
-    #         elif error['type'] == 'label_expired':
-    #             label = s.post(f"{BASE_URL}/packages/{pid}/label", json={}).json()
-    #             labels[pid] = label['shipping_label_id']
-    #             body['shipping_label_id'] = labels[pid]
-    #         elif error['type'] == 'carrier_quote_required':
-    #             quote = s.get(f"{BASE_URL}/packages/{pid}/carrier_quote").json()
-    #             body['quote_id'] = quote['quote_id']
-    #         else:
-    #             break
-
+    # part 4: submit the manifest with the cost of the labels actually shipped
+    manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}
+    response = s.post(f"{BASE_URL}/manifests", json=manifest)
+    data = response.json()
+    if response.status_code == 200:
+        print(data['manifest_id'])
+    else:
+        print(response.status_code, data['error']['message'])
+    
 
 if __name__ == "__main__":
     main()
