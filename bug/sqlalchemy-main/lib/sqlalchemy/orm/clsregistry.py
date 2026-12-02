@@ -287,8 +287,30 @@ class _ModuleMarker(_ClsRegistryToken):
 
     def _remove_item(self, name: str) -> None:
         self.contents.pop(name, None)
-        if not self.contents and self.parent is not None:
-            self.parent._remove_item(self.name)
+
+        # BUG 1 (test_clsregistry.py: test_class_cleanout, test_dupe_classes_cleanout)
+        #
+        # original buggy code:
+        # if not self.contents and self.parent is not None:
+        #     self.parent._remove_item(self.name)
+        #     _registries.discard(self)
+        #
+        # how i found it: assert 1 == 0, so one thing is still registered after
+        # the class gets garbage collected. broke on the failing eq_ in the test
+        # and looked at list(clsregistry._registries) -> one _ModuleMarker named
+        # '_sa_module_registry', with parent None and contents {}. so it's empty
+        # but never removed. cmd+f _registries.discard -> here. put a breakpoint
+        # on the pop above with condition self.parent is None. contents became {}
+        # but the if was False because parent is None, so discard got skipped.
+        #
+        # fix: the "parent is not None" check should only guard telling the
+        # parent, not the discard. split it so any empty marker discards itself
+        # (same as _MultipleClassMarker._remove_item does), and only markers that
+        # actually have a parent call up to it. the root has no parent, so now it
+        # gets discarded too.
+        if not self.contents:
+            if self.parent is not None:
+                self.parent._remove_item(self.name)
             _registries.discard(self)
 
     def resolve_attr(self, key: str) -> Union[_ModNS, Type[Any]]:

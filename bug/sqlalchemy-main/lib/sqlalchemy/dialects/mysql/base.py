@@ -2351,6 +2351,23 @@ class MySQLTypeCompiler(compiler.GenericTypeCompiler):
         if not self._mysql_type(type_):
             return spec
 
+        # BUG 2 (test/dialect/mysql/test_types.py, 21 tests with UNSIGNED in the name)
+        #
+        # original buggy code had no unsigned check at all, only:
+        # if type_.zerofill:
+        #     spec += " ZEROFILL"
+        #
+        # how i found it: every failing test name ends in UNSIGNED, and the
+        # assert is 'BIGINT(4)' != 'BIGINT(4) UNSIGNED'. ZEROFILL still shows up
+        # in the zerofill ones, so whatever adds ZEROFILL works and just the
+        # UNSIGNED part is missing. assert_compile -> the mysql type compiler ->
+        # visit_BIGINT etc all call _extend_numeric(type_, spec). broke here and
+        # type_.unsigned was True, but nothing in this function ever looks at it.
+        #
+        # fix: add UNSIGNED the same way ZEROFILL gets added. order matters,
+        # mysql wants "UNSIGNED ZEROFILL", so unsigned goes first.
+        if type_.unsigned:
+            spec += " UNSIGNED"
         if type_.zerofill:
             spec += " ZEROFILL"
         return spec

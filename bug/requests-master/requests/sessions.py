@@ -166,7 +166,27 @@ class SessionRedirectMixin(object):
 
             # Override the original request.
             req = prepared_request
-            
+
+            # BUG (test_HTTP_307_ALLOW_REDIRECT_POST_WITH_SEEKABLE and
+            #      ..._WITH_PARTIAL_SEEKABLE)
+            # BUG FIX part 1 of 4. the other 3 parts are in models.py.
+            #
+            # original: nothing here, the redirected request was sent as-is.
+            #
+            # how i found it: both tests hit ReadTimeout, and the traceback shows
+            # send -> resolve_redirects -> send, so it's the second POST (after the
+            # 307) that hangs. broke on adapter.send in send(). first send: body is
+            # a BytesIO, Content-Length 4, and request.body.tell() in watch goes
+            # 0 -> 4 after stepping over. second send: same BytesIO (same address),
+            # still at 4. so we promise the server 4 bytes and read() gives b''
+            # since we're at the end -> the server just waits until the timeout.
+            # reading up from here: req = prepared_request = req.copy(), and copy()
+            # reuses the same file and never rewinds it.
+            #
+            # fix: seek back before resending. not seek(0) though, because the
+            # partial test read "hello" first and only expects " world". it has
+            # to go back to where the file was when the request was prepared,
+            # which is what _body_position stores (set in prepare_body).
             if req.body is not None and req._body_position is not None:
                 req.body.seek(req._body_position)
 

@@ -4,7 +4,6 @@
 # This module is part of Mako and is released under
 # the MIT License: http://www.opensource.org/licenses/mit-license.php
 
-from ntpath import isdir
 import os
 import stat
 import posixpath
@@ -255,19 +254,27 @@ class TemplateLookup(TemplateCollection):
                 # on POSIX and cannot be used.
                 dir = dir.replace(os.path.sep, posixpath.sep)
                 srcfile = posixpath.normpath(posixpath.join(dir, u))
-                # bug 1: 
-                # code is trying to open the folder "/subdir" as a file 
-
-                # when we ask for a template and the path turns out to be a folder
-                # the code should say template not found -> reject it
-                # if os.path.isdir(srcfile):
-                #     continue
-                # exists does not separate files from folders 
-                # lookup should only match files 
-                # so we can just skip folders and carry on to the next search directory
-                if os.path.isdir(srcfile):
-                    continue
-                elif os.path.exists(srcfile):
+                # BUG 1 (test_directory_lookup, test_multi_directory_lookup_with_conflicting_names)
+                #
+                # original buggy line:
+                # if os.path.exists(srcfile):
+                #     return self._load(srcfile, uri)
+                #
+                # how i found it: traceback ends in IsADirectoryError on open(), and the
+                # path is test/templates/subdir, which is a folder. went up the stack to
+                # the return self._load(...) line here and broke on it with
+                # condition uri == '/subdir'.
+                # in the debug console os.path.exists(srcfile) was True but
+                # os.path.isfile(srcfile) was False. so this if is where we decide a
+                # folder counts as a template.
+                #
+                # fix: exists() is true for folders too, but we only want to load files.
+                # isfile() skips the folder, the loop moves on to the next directory, and
+                # if nothing matches we hit the raise TopLevelLookupException below,
+                # which is exactly what the test expects. same thing fixes the
+                # conflicting names test, since subdir/foo.html is a folder and the real
+                # foo.html lives in othersubdir.
+                if os.path.isfile(srcfile):
                     return self._load(srcfile, uri)
 
             raise exceptions.TopLevelLookupException(

@@ -3,8 +3,18 @@
 A real open-source Python codebase with planted bugs. Some tests fail. The job:
 find each bug **using the debugger**, explain it, and make the **smallest fix**.
 
-Practice projects here: [mako/](mako/), [colander-bugsquash-main/](colander-bugsquash-main/),
-[requests-master/](requests-master/), [sqlalchemy-main/](sqlalchemy-main/).
+Practice projects here, each with a `SOLUTION.md` that walks through every bug in the flow below
+(real tracebacks, pauses, fix, and why):
+
+| Project | Bugs | Failing tests | Guide |
+|---|---|---|---|
+| mako | 3 (lookup on a directory, `pass` before a comment, missing `visit_arg`) | 11 | [mako/SOLUTION.md](mako/SOLUTION.md) |
+| colander | 2 (`All` message list, empty-sequence default) | 4 | [colander-bugsquash-main/SOLUTION.md](colander-bugsquash-main/SOLUTION.md) |
+| requests | 1 (file body not rewound on 307 redirect) | 2 | [requests-master/SOLUTION.md](requests-master/SOLUTION.md) |
+| sqlalchemy | 2 (root registry marker never discarded, MySQL `UNSIGNED` dropped) | 23 | [sqlalchemy-main/SOLUTION.md](sqlalchemy-main/SOLUTION.md) |
+
+All fixes are applied in the source. At each fix site, a `# BUG` comment keeps the original buggy code
+(commented out) and explains how it was found and why the fix works.
 
 > Reminder (see [root README](../README.md)): in the interview you open only the cloned
 > project and follow its setup. There are no custom launch configs. Use **Python: Debug

@@ -13,6 +13,18 @@ Practice projects here: [request-replay/](request-replay/), [bikemap/](bikemap/)
 > open it → Run and Debug → **Python Debugger: Debug Python File**. Use paths relative to the
 > project root.
 
+Each project folder has a `SOLUTION.md`: a walkthrough of how a person would solve it
+live (what to read, what to try first, what the real output was, the code, and why).
+
+| Project | Guide | Notes |
+|---|---|---|
+| request-replay | [SOLUTION.md](request-replay/SOLUTION.md) | **Includes the debugging part** (customer-charges log) |
+| packetpost-2 | [SOLUTION.md](packetpost-2/SOLUTION.md) | Print errors first, then handle 409/410/429; batch variant |
+| packetpost | [SOLUTION.md](packetpost/SOLUTION.md) | Smaller version; 409 recovery bonus |
+| reconciliation | [SOLUTION.md](reconciliation/SOLUTION.md) | Fixed-width files; disputes found by printing the leftover |
+| bikemap | [SOLUTION.md](bikemap/SOLUTION.md) | Includes Part 5 (speed colors) from issue5.pdf |
+| best-deal-in-town | [SOLUTION.md](best-deal-in-town/SOLUTION.md) | Only Part 1 confirmed; later parts guessed; not run (no token) |
+
 ## The flow for every part
 
 1. **Understand.** Read the prompt and open the data file or API docs. Say back what the

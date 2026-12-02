@@ -257,11 +257,29 @@ class All(object):
                 excs.append(e)
 
         if excs:
-            # bug 1 
-            # fix: 
-            # [msg for e in excs for msg in e.messages()]
-            exc = Invalid(node, [msg for e in excs for msg in e.messages()])
+            # BUG 1 (TestInvalid: test_validator_returns_none,
+            #        test_nested_all_validator_one_layer, ..._deeply_nested)
+            #
+            # original buggy line:
             # exc = Invalid(node, [exc.msg for exc in excs])
+            #
+            # how i found it: crash is a TypeError in asdict() on
+            # separator.join(msgs), "expected str instance, NoneType found" (or
+            # "list found" in the nested test). broke on that join line and msgs
+            # was something like [[['msg1', None], 'msg2'], None, 'msg3']. read up a
+            # few lines: msgs gets filled from exc.messages(), and the docstring for
+            # messages() says a list msg gets returned as-is, so asdict is just
+            # passing along a msg that was already broken. the creator isn't on the
+            # stack anymore, so i clicked the test frame -> colander.All(...) ->
+            # cmd+click All -> __call__ -> this line. broke here: excs had one with
+            # msg None and (in the nested test) one whose msg was a list.
+            #
+            # fix: use e.messages() instead of the raw .msg. messages() already turns
+            # None into [] and hands back the list for a list, and the double loop
+            # flattens it all into one list of strings. works at any depth, since
+            # each inner All has already flattened its own msg by the time the
+            # outer one sees it.
+            exc = Invalid(node, [msg for e in excs for msg in e.messages()])
             for e in excs:
                 exc.children.extend(e.children)
             raise exc
@@ -1225,6 +1243,24 @@ class Sequence(Positional, SchemaType):
         """
         if appstruct is null:
             return null
+
+        # BUG 2 (TestSequenceSchema::test_sequence_schema_default)
+        #
+        # original bug: these two lines weren't here, so an empty list went
+        # straight into _impl.
+        #
+        # how i found it: no crash, assert says [] != ['abc']. the test compares
+        # serialize([]) with serialize([colander.null]) and wants them to match.
+        # broke on result1 = schema.serialize([]) and stepped in:
+        # SchemaNode.serialize -> Sequence.serialize -> _impl. value was [], so the
+        # for loop over the items never ran and nothing ever asked for the default.
+        # did the same for the [null] call: the loop runs once, callback ->
+        # subnode.serialize(null), and SchemaNode.serialize swaps null for
+        # self.default -> 'abc'. so the default is only applied per item.
+        #
+        # fix: treat an empty list like [null] so it takes the same path as the
+        # passing case. side effect worth saying out loud: this changes every
+        # empty sequence serialize, which is what the test is asking for.
         if appstruct == []:
             appstruct = [null]
 

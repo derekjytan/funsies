@@ -291,6 +291,14 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         self.body = None
         #: dictionary of callback hooks, for internal usage.
         self.hooks = default_hooks()
+        # BUG FIX part 4 of 4 (see sessions.py resolve_redirects for the full story)
+        # original: this line didn't exist.
+        # every request needs a default, because copy() below reads it, and
+        # requests without a file body (strings, GETs) never go through the
+        # is_stream branch that sets it. without this, after adding part 3, ~36
+        # other tests blew up with AttributeError in copy().
+        # careful: this file has two __init__s. the error said 'PreparedRequest'
+        # object, so it goes in this one, not Request's.
         self._body_position = None
 
     def prepare(self, method=None, url=None, headers=None, files=None,
@@ -321,7 +329,13 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         p._cookies = _copy_cookie_jar(self._cookies)
         p.body = self.body
         p.hooks = self.hooks
-        p._body_position = self._body_position 
+        # BUG FIX part 3 of 4
+        # original: this line didn't exist.
+        # resolve_redirects sends req.copy(), and copy() copies fields one by one,
+        # so a new field gets dropped unless it's listed here. after parts 1 + 2
+        # i still got "no attribute '_body_position'" at the same spot in
+        # sessions.py, which is how i knew the copy was losing it.
+        p._body_position = self._body_position
         return p
 
     def prepare_method(self, method):
@@ -449,6 +463,12 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         if is_stream:
             body = data
 
+            # BUG FIX part 2 of 4
+            # original: these two lines didn't exist.
+            # this is the spot where the caller's file object becomes the body, so
+            # it's where we remember where the file was when the request got built.
+            # 0 for the SEEKABLE test, 5 for PARTIAL_SEEKABLE (the test reads
+            # "hello" before posting). same tell() trick super_len uses in utils.py.
             if hasattr(body, 'tell'):
                 self._body_position = body.tell()
 

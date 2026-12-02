@@ -816,14 +816,29 @@ class _GenerateRenderMethod(object):
             #    2) a primary control line with nothing but its own ternary
             #          and end control lines
 
-            # bug 2 
+            # BUG 2 (test_commented_blank_control_1 through _8)
+            #
+            # original buggy code:
             # if (not children or
-            #         compat.all(isinstance(c, (parsetree.ControlLine, parsetree.Comment))
+            #         compat.all(isinstance(c, parsetree.ControlLine)
             #                    for c in children) and
             #         compat.all((node.is_ternary(c.keyword) or c.isend)
-            #                    for c in children
-            #                    if isinstance(c, parsetree.ControlLine))):
+            #                    for c in children)):
             #     self.printer.writeline("pass")
+            #
+            # how i found it: the error was an IndentationError on "line 22" of
+            # memory:0x..., but the template is only ~5 lines, so it has to be the python
+            # mako generated. broke on compile(source, ...) in template.py and did
+            # print(source) in the debug console -> "if True:" with nothing under it.
+            # then followed _compile -> codegen.compile -> visitControlLine (the comment
+            # above literally says this is where pass gets inserted). broke on the if
+            # below: children was [Comment, ControlLine(endif)], and
+            # [isinstance(c, parsetree.ControlLine) for c in children] gave [False, True].
+            #
+            # fix: a ## comment doesn't produce any python, so it should count as
+            # "empty" just like the endif does. so let Comment pass the first check, and
+            # only run the ternary/isend check on actual ControlLines (a Comment doesn't
+            # have .keyword). now "if True:" with only a comment gets a pass under it.
             if (not children or
                     compat.all(isinstance(c, (parsetree.ControlLine, parsetree.Comment))
                                for c in children) and

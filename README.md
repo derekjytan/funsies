@@ -7,7 +7,8 @@ This folder is practice for two Stripe interview rounds:
 | [bug/](bug/README.md) | Bug squash | A real open-source codebase has planted bugs. Tests fail. Find each bug **with the debugger** and make the smallest fix. |
 | [integration/](integration/README.md) | Integration | Read a problem, then write code part by part (JSON files, HTTP APIs). Some parts need debugging, especially [request-replay](integration/request-replay/). |
 
-Each subfolder has its own README with the flow for that round.
+Each subfolder has its own README with the flow for that round, and each project has a
+`SOLUTION.md` that walks through it the way a person would in an unfamiliar codebase.
 
 ## ⚠️ The interview environment is NOT this folder
 
