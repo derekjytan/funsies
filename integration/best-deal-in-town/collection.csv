@@ -1,0 +1,16 @@
+card_id,name,condition,qty_owned
+TRG1_01_NF,Hamlet Prince of Denmark,NM,2
+TRG1_02_F,Ophelia Drowned,LP,1
+TRG1_03_NF,The Ghost of King Hamlet,NM,3
+TRG2_01_NF,Iago the Deceiver,MP,1
+TRG2_02_F,Othello Moor of Venice,NM,2
+TRG2_03_NF,Desdemona Wronged,HP,1
+TRG1_11_NF,King Lear Uncrowned,NM,4
+TRG1_12_F,The Fool of Lear,LP,1
+HSR1_01_NF,Romeo of Montague,NM,2
+HSR1_02_F,Juliet of Capulet,NM,1
+TRG2_09_F,Macbeth Thane of Cawdor,NM,1
+TRG2_11_NF,The Three Witches,LP,3
+CMF1_01_NF,Prospero the Enchanter,NM,2
+CMF1_02_F,Puck Mischief Maker,NM,5
+HSR1_03_NF,Prospero the Enchanter,NM,1
