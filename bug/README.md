@@ -78,12 +78,25 @@ The first breakpoint goes **inside the failing test** (or at the traceback's cra
 Debug Current Test File runs the whole file. Use a conditional breakpoint (right-click → Edit Breakpoint)
 when a line runs for many tests or many loop iterations.
 
-For each pause, write and say:
-- **Do**: where the breakpoint goes and **how you got there** (which of the 5 allowed ways). Say it
-  physically: "click left of the line number, a red dot appears."
-- **You see**: CALL STACK rows, VARIABLES values, WATCH values, `>>>` DEBUG CONSOLE lines.
-- **What it tells you**: the conclusion.
-- **Say**: one sentence for the interviewer.
+**Every pause is a question.** Never set a breakpoint without saying what you want to find out and why.
+Each pause in every SOLUTION.md, and every pause an agent guides the user through, uses this exact shape:
+
+```
+### Pause N: <the question, in plain words>
+**Where we are:** what we know so far (one or two lines, from the previous pause).
+**Question:** what this pause finds out, and **why** that matters for finding the bug.
+**Get there:** numbered physical steps. Each one names how you got there (traceback Cmd+click,
+  Call Stack frame, Cmd+click a name, stepping, Cmd+F for text on screen). Say why *this* line gets the red dot,
+  and where the condition text came from.
+**Look:** a table, one row per thing you check:
+  | I want to know | Look at / type | Why I know to type that | You see |
+**Answer:** the answer to the question.
+**Next question:** what that answer makes you ask next (this is the "why" for the next pause).
+**Say:** the sentence for the interviewer.
+```
+
+The "Why I know to type that" column is required. Allowed reasons: "it's in VARIABLES", "copied from the
+line I'm paused on", "copied from `<function>` I read in step X", "tests the suspicion from the error message".
 
 Techniques:
 - **Follow the bad value down the Call Stack** (click frames). Stop at the frame that **creates or decides**
@@ -106,7 +119,7 @@ Techniques:
 ### Step 5: Summary
 A spoken summary plus a table:
 
-| Pause | How you got there | Call Stack / Variables told you | Next move |
-|---|---|---|---|
+| Pause | Question | How you got there | Answer (what Call Stack / Variables showed) | Next question |
+|---|---|---|---|---|
 
 Then go back to the FAILED list for the next bug.

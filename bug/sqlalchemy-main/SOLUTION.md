@@ -6,7 +6,11 @@ SQLAlchemy `2.1.0b1` with **two planted bugs** across the whole `test/` folder:
 
 All outputs are real runs of this folder before it was fixed. Both fixes are now applied. Each fix site has a
 `# BUG N` comment with the original code, how it was found, and why the fix works.
-The flow follows [../README.md](../README.md).
+
+The flow follows [../README.md](../README.md):
+- **every pause starts with a question** and says why we're asking it
+- every expression says where it came from
+- no Ctrl+G
 
 > `INTERVIEWDB_STRIPE_BUG_SQUASH_ROUND_QUESTIONS.txt` only says more questions exist on InterviewDB. There are no instructions in it.
 > Full run: `test/base` + `test/sql` + `test/orm` gave 2 failed / 17,246 passed (~75s). Everything else gave 21 failed / 5,575 passed (~6.5 min).
@@ -15,31 +19,39 @@ The flow follows [../README.md](../README.md).
 The suite is big, so follow `README.unittests.rst`. For a plain run against in-memory SQLite:
 ```bash
 python3 -m venv venv && source venv/bin/activate
+which python                                                           # must point into ./venv
 pip install pytest typing_extensions greenlet
 python -m pytest test/base test/sql test/orm -q -p no:cacheprovider    # ~75s
 ```
 The test bootstrap loads `lib/` from the repo, and the traceback paths confirm it (`.../sqlalchemy-main/lib/sqlalchemy/...`).
-Debug with **Python: Debug Current Test File** on the failing test file.
+Debug with **Python: Debug Current Test File** on the failing test file. It runs the **whole file**, which is why
+breakpoints in shared code get a condition.
 
 ---
 
-## Step 0: Run the suite
+## Bug 1: The class registry keeps one marker (`test/orm/declarative/test_clsregistry.py`, 2 tests)
+
+### Step 0: Run the suite
+**Why:** I need the full list of failures first. Several often share one bug, and every test I debug must come from this list.
 ```
 FAILED test/orm/declarative/test_clsregistry.py::ClsRegistryTest::test_class_cleanout
 FAILED test/orm/declarative/test_clsregistry.py::ClsRegistryTest::test_dupe_classes_cleanout
 2 failed, 17246 passed, 586 skipped in 73.79s
 ```
-**Say:** "Two failures out of 17,000, both `cleanout` tests in the class registry, so probably one bug. I'll start with the simpler one, `test_class_cleanout`."
+**Say:** "Two failures out of 17,000, both `cleanout` tests in the class registry, so probably one bug. I'll start with
+the simpler one, `test_class_cleanout`."
 
-## Step 1: Read the failure
+### Step 1: Read the failure
 ```
 test/orm/declarative/test_clsregistry.py:250, in test_class_cleanout
 AssertionError: Class registry is expected to be empty once the class is removed.
 assert 1 == 0
 ```
-**Say:** "Wrong state, not a crash. After the class is deleted and garbage collected, one entry is still registered."
+**Say:** "Wrong state, not a crash. After the class is deleted and garbage collected, one entry is still registered.
+There's no crash site, so I start at the test's check, line 250."
 
-## Step 2: Read the test
+### Step 2: Read the test (it's the spec)
+Cmd+click `test/orm/declarative/test_clsregistry.py:250` in the terminal, and read up from it:
 ```python
 clsregistry._registries.clear()
 base = registry()
@@ -50,56 +62,81 @@ del f1
 gc_collect()
 eq_(len(clsregistry._registries), 0, "...")  # fails: 1 left
 ```
-**Say:** "Adding one class creates 6 tracking objects. When the class is garbage collected they should all go away, and one doesn't."
+**Say:** "Adding one class creates 6 tracking objects in `_registries`. When the class is garbage collected they should
+all go away, and one doesn't. I want to know **which** one is left, because that tells me which cleanup didn't run."
 
----
+### Pause 1: What's left over?
+**Where we are:** one entry stays in `_registries` after cleanup.
 
-## Pause 1: What's left over?
-**Do:** Cmd+click `test/orm/declarative/test_clsregistry.py:250` in the terminal traceback. It's the failing
-`eq_(len(clsregistry._registries), 0, ...)`. Click left of it (a red dot appears), then **Debug Current Test File**.
+**Question:** which object is it? If I can see what's special about the leftover, I'll know which cleanup code to look at.
 
-**You see (DEBUG CONSOLE).** The first line is copied from the line you're paused on. The second shows what's in it rather than just the count:
-```
->>> len(clsregistry._registries)
-1
->>> list(clsregistry._registries)
-[<sqlalchemy.orm.clsregistry._ModuleMarker object ...>]
-```
-Expand it in VARIABLES (or Watch `list(clsregistry._registries)[0].name`):
-`name = '_sa_module_registry'`, `parent = None`, `contents = {}`.
+**Get there:**
+1. You're on line 250 from Step 2, the failing `eq_(len(clsregistry._registries), 0, ...)`. Click left of it (red dot).
+   **Why here:** it's the moment the test checks, so cleanup has already happened.
+2. **Debug Current Test File**.
 
-**What it tells you:** the leftover is the **root** module marker. It's empty (`contents = {}`), so everything under it was removed, but the root itself is still registered. It's also the only marker with `parent = None`.
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| How many are left? | `len(clsregistry._registries)` | copied from the line I'm paused on | `1` |
+| What is it? | `list(clsregistry._registries)` | same set, but showing what's in it instead of the count | `[<sqlalchemy.orm.clsregistry._ModuleMarker object ...>]` |
+| What's in it? | expand that item in the console output (or Watch `list(clsregistry._registries)[0]` and expand it) | it's the object I just printed | `name = '_sa_module_registry'`, **`parent = None`**, `contents = {}` |
+| What is a `_ModuleMarker`? | Cmd+click `clsregistry` in the test line, then Cmd+F `class _ModuleMarker` (the name I just saw), and read the docstring | I don't know it yet | *"Refers to a module name within _decl_class_registry."* Its `__init__` ends with `_registries.add(self)` |
 
-**Say:** "Its children were cleaned up, and it's empty itself, but it was never discarded. It's also the only one without a parent. That's suspicious."
+**Answer:** the leftover is a module marker named `_sa_module_registry`. It's **empty** (`contents = {}`), so everything
+under it was removed, but it's still registered. It also has **`parent = None`**, so it's the top (root) marker.
 
-## Pause 2: Who removes markers from `_registries`?
-**Do:** Cmd+click `_registries` on the test line you're paused on. It jumps to `_registries: Set[...] = set()` in
-`clsregistry.py`. Right-click `_registries` → **Find All References** (Shift+F12). The list shows every place
-it's used: `_registries.add(self)` in the markers' `__init__`s, and `_registries.discard(self)` in **two** `_remove_item`
-methods. **Say:** "Something has to take markers back out. Let me see every place that touches this set." The two discards:
-```python
-# _MultipleClassMarker._remove_item
-self.contents.discard(ref)
-if not self.contents:
-    _registries.discard(self)          # always, once empty
+**Next question:** what is supposed to take markers back **out** of `_registries`, and why doesn't it for this one?
 
-# _ModuleMarker._remove_item
-self.contents.pop(name, None)
-if not self.contents and self.parent is not None:
-    self.parent._remove_item(self.name)
-    _registries.discard(self)          # only if it HAS a parent
-```
-Set a breakpoint on `self.contents.pop(name, None)` in `_ModuleMarker._remove_item` with condition `self.parent is None`,
-and restart. When it stops (`self.name = '_sa_module_registry'`), press F10 twice. `self.contents` becomes `{}`, the `if` is
-**False** (because `self.parent is None`), and `_registries.discard(self)` is **skipped**.
+**Say:** "The leftover is the root module marker. Its children were cleaned up and it's empty, but it was never
+removed itself. It's also the only one without a parent. That's suspicious."
 
-**What it tells you:** the empty check and the "tell my parent" step were merged into one condition, so a marker
-with no parent (the root) never discards itself. The sibling class `_MultipleClassMarker` shows the intended
-pattern: discard whenever it's empty.
+### Pause 2: Why isn't the empty root marker removed?
+**Where we are:** `__init__` adds markers with `_registries.add(self)`, and the root one never leaves.
+
+**Question:** which code removes markers from `_registries`, and why does it skip the root?
+
+**Get there:**
+1. Back in the test, Cmd+click `_registries` on line 250. It jumps to `_registries: Set[...] = set()` in `clsregistry.py`.
+2. Right-click `_registries` → **Find All References** (Shift+F12). The list shows `_registries.add(self)` in the
+   markers' `__init__`s and `_registries.discard(self)` in **two** `_remove_item` methods.
+   **Why:** "something has to take markers back out", and this shows every place that touches the set.
+3. Click each `discard` hit and compare them:
+   ```python
+   # _MultipleClassMarker._remove_item
+   self.contents.discard(ref)
+   if not self.contents:
+       _registries.discard(self)          # always, once empty
+
+   # _ModuleMarker._remove_item
+   self.contents.pop(name, None)
+   if not self.contents and self.parent is not None:
+       self.parent._remove_item(self.name)
+       _registries.discard(self)          # only if it HAS a parent
+   ```
+   The leftover is a `_ModuleMarker` with `parent = None`, so the second one is suspicious.
+4. Click left of `self.contents.pop(name, None)` in `_ModuleMarker._remove_item` (red dot) → Edit Breakpoint →
+   `self.parent is None`. **Why that condition:** it's the thing that's special about the leftover (Pause 1), and it
+   makes the breakpoint stop only for the root.
+5. Restart (Cmd+Shift+F5).
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Is this the leftover? | VARIABLES → `self` → `name` | in VARIABLES | `'_sa_module_registry'` |
+| Is it empty after the pop? | F10, then VARIABLES → `self.contents` | stepping | `{}` |
+| Which way does the `if` go? | `not self.contents and self.parent is not None` | copied from the `if` I'm on | **`False`** |
+| Does it discard itself? | F10 | stepping | it **skips** `_registries.discard(self)` |
+
+**Answer:** two things were merged into one condition: "I'm empty" and "tell my parent". So a marker with no parent
+(the root) never discards itself. The sibling class `_MultipleClassMarker` shows the intended pattern: discard
+whenever it's empty.
+
+**Next question (the fix):** separate them. The `parent is not None` check should only guard the call to the parent.
 
 **Say:** "This is the decision line. The `parent is not None` check should only guard the call to the parent, not the discard."
 
-## Fix (split the condition)
+### Fix (split the condition)
 ```python
 def _remove_item(self, name: str) -> None:
     self.contents.pop(name, None)
@@ -108,18 +145,18 @@ def _remove_item(self, name: str) -> None:
             self.parent._remove_item(self.name)
         _registries.discard(self)
 ```
-**Why it works:** every empty marker now discards itself, and only markers with a parent tell the parent. The root (`parent = None`)
-is removed when it becomes empty, so the count reaches 0. `test_dupe_classes_cleanout` fails the same way (the root is left
-after each loop), so it's fixed too. Verified: `test_clsregistry.py` → **21 passed**.
+**Why it works:** every empty marker now discards itself, and only markers with a parent tell the parent. The root
+(`parent = None`) is removed when it becomes empty, so the count reaches 0. `test_dupe_classes_cleanout` fails the same
+way (the root is left after each loop), so it's fixed too. Verified: `test_clsregistry.py` → **21 passed**.
 
-**Prove it:** same conditional breakpoint, F10, and `_registries.discard(self)` now runs. Then `len(clsregistry._registries)` at line 250 is `0`.
+**Prove it (same breakpoint):** F10 past the `if`, and `_registries.discard(self)` now runs. Then at the test's line 250,
+`len(clsregistry._registries)` is `0`.
 
----
-
-## Summary
-| Symptom | Leftover | Decision line | Fix |
-|---|---|---|---|
-| `assert 1 == 0` after gc | root `_ModuleMarker '_sa_module_registry'` (parent None) | `_ModuleMarker._remove_item`: `if not self.contents and self.parent is not None:` | split it: always discard when empty, and only call the parent if there is one |
+### Bug 1 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | What's left over? | traceback `test_clsregistry.py:250` | root `_ModuleMarker`, empty, `parent = None` | who removes markers? |
+| 2 | Why isn't it removed? | Cmd+click `_registries` → Find All References → conditional bp `self.parent is None` | `if not contents and parent is not None` skips the discard | split the condition |
 
 ---
 
@@ -134,41 +171,53 @@ FAILED ...test_boolean_compile[type_3-TINYINT(1) UNSIGNED]
 AssertionError: 'BIGINT(4)' != 'BIGINT(4) UNSIGNED' on dialect <...MySQLDialect_mysqldb ...>
 ```
 **Say:** "Every failure has UNSIGNED in its name, and the output is just missing that word. The ZEROFILL cases still get
-ZEROFILL, so whatever appends those modifiers runs. Only the UNSIGNED part is missing."
+ZEROFILL, so whatever appends those modifiers does run. Only the UNSIGNED part is missing."
 
 ### Step 2: The test
+Cmd+click the `test_types.py` line in the traceback:
 ```python
 def test_numeric(self, type_, args, kw, res):
     type_inst = type_(*args, **kw)
     self.assert_compile(type_inst, res)
 ```
-Compile a type such as `mysql.BIGINT(4, unsigned=True)` and compare it to the expected DDL string.
+It compiles a type such as `mysql.BIGINT(4, unsigned=True)` and compares the result with the expected DDL string.
 
-### Pause 1: Find the code that appends these words
-**Say:** "`ZEROFILL` does get added and `UNSIGNED` doesn't, and they're the same kind of modifier. If I find the code
-that appends ZEROFILL, the UNSIGNED code should be right next to it."
+### Pause 1: Which code appends the modifiers, and does it look at `unsigned`?
+**Where we are:** `ZEROFILL` gets added and `UNSIGNED` doesn't, and they're the same kind of modifier.
 
-**Do:** Cmd+Shift+F, search `" ZEROFILL"` (the word from the test names, with the leading space it has in the output),
-limited to `lib/`. There's one hit that appends it, in `lib/sqlalchemy/dialects/mysql/base.py`:
-```python
-def _extend_numeric(self, type_, spec):
-    "Extend a numeric-type declaration with MySQL specific extensions."
-    if not self._mysql_type(type_):
-        return spec
-    if type_.zerofill:
-        spec += " ZEROFILL"
-    return spec
-```
-Reading it, **nothing looks at `unsigned`**. Check it with the debugger before calling it the bug: breakpoint on
-`if type_.zerofill:` → condition `type_.unsigned` (the flag the test passes as `unsigned=True`). Open
-`test/dialect/mysql/test_types.py` → **Debug Current Test File**.
+**Question:** where's the code that appends `ZEROFILL`? The `UNSIGNED` code should be right next to it, and I want to
+see why it doesn't run. This is wrong output, so I find **who writes the text**, starting from the part that works.
 
-**You see:**
-- CALL STACK: `_extend_numeric` ← `visit_BIGINT` (or another `visit_<TYPE>`) ← … ← `assert_compile` ← `test_numeric`. So this really is
-  on the path of the failing test.
-- VARIABLES: `type_.unsigned = True`, `type_.zerofill = False`, `spec = 'BIGINT(4)'`.
+**Get there:**
+1. Cmd+Shift+F `" ZEROFILL"`, limited to `lib/`. **Why that text:** it's the word from the test names, with the
+   leading space it has in the output. There's one hit that appends it, in `lib/sqlalchemy/dialects/mysql/base.py`:
+   ```python
+   def _extend_numeric(self, type_, spec):
+       "Extend a numeric-type declaration with MySQL specific extensions."
+       if not self._mysql_type(type_):
+           return spec
+       if type_.zerofill:
+           spec += " ZEROFILL"
+       return spec
+   ```
+   Reading it: **nothing looks at `unsigned`**. But first I check it with the debugger, to be sure this is really on the
+   failing test's path.
+2. Click left of `if type_.zerofill:` (red dot) → Edit Breakpoint → `type_.unsigned`.
+   **Why that condition:** it's the flag the test passes as `unsigned=True`, and it makes the breakpoint stop only for the failing cases.
+3. Open `test/dialect/mysql/test_types.py` → **Debug Current Test File**.
 
-F10 twice: `zerofill` is False, so it returns `'BIGINT(4)'` unchanged.
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Is this on the failing test's path? | CALL STACK | always look here first | `_extend_numeric` ← `visit_BIGINT` (or another `visit_<TYPE>`) ← … ← `assert_compile` ← `test_numeric` |
+| Is the flag set? | VARIABLES → `type_` → `unsigned`, `zerofill` | in VARIABLES | `unsigned = True`, `zerofill = False` |
+| What's the text so far? | VARIABLES → `spec` | in VARIABLES | `'BIGINT(4)'` |
+| What gets returned? | F10 twice | stepping | `zerofill` is False, so it returns `'BIGINT(4)'` unchanged |
+
+**Answer:** the flag is set on the type, and this is the function that appends modifiers, but it never looks at `unsigned`.
+
+**Next question (the fix):** add UNSIGNED the same way ZEROFILL is added. In which order? The expected strings say
+`... UNSIGNED ZEROFILL`, so UNSIGNED goes first.
 
 **Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
 unsigned. That's the bug."
@@ -182,6 +231,13 @@ if type_.zerofill:
 ```
 **Why it works:** UNSIGNED is appended the same way ZEROFILL is, and before it, because the expected strings are
 `... UNSIGNED ZEROFILL`. Verified: `test_clsregistry.py` + `mysql/test_types.py` gives **143 passed**.
+
+**Prove it (same breakpoint):** F10, and `spec` becomes `'BIGINT(4) UNSIGNED'`.
+
+### Bug 2 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | Who appends modifiers, and does it check `unsigned`? | Cmd+Shift+F `" ZEROFILL"` → conditional bp `type_.unsigned` | Call Stack confirms the path; `unsigned=True` is never checked | add it before ZEROFILL |
 
 ## Summary (both bugs)
 | Bug | Tests | Decision line | Fix |

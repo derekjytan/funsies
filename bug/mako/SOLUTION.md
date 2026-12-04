@@ -1,8 +1,11 @@
 # Mako bug squash: walkthrough and solution
 
 Three planted bugs, **11 failing tests**. Every output below is real: it comes from a copy of this project
-with the bugs put back. It follows the rules in [../README.md](../README.md): every location is reached from
-the **traceback**, a **Call Stack frame**, a **Cmd+click**, or **stepping**. No Ctrl+G, no line numbers from memory.
+with the bugs put back. It follows the rules in [../README.md](../README.md).
+- Every location is reached from the **traceback**, a **Call Stack frame**, a **Cmd+click**, or **stepping**.
+  No Ctrl+G, and no line numbers from memory.
+- **Every pause starts with a question** and says why we're asking it.
+- Every expression says where it came from.
 
 > **State of this folder:** all three fixes are in place (`414 passed`). At each fix site, a `# BUG N` comment
 > keeps the original code. To practise, swap a fix back for the commented-out original.
@@ -12,12 +15,16 @@ the **traceback**, a **Call Stack frame**, a **Cmd+click**, or **stepping**. No 
 ```bash
 python3 -m venv venv && source venv/bin/activate
 pip install -r bugsquash-requirements.txt      # includes "-e ." (installs mako from this folder)
+which python                                   # must point into ./venv
 ```
-Cmd+Shift+P → **Python: Select Interpreter** → `./venv`. Debug with **Python: Debug Current Test File**.
+Cmd+Shift+P → **Python: Select Interpreter** → `./venv`. Debug with **Python: Debug Current Test File**
+(Cmd+Shift+D, pick it in the dropdown, ▶). It runs the **whole test file**, which is why breakpoints often get a condition.
 
 ---
 
 ## Step 0: Run the whole suite and group the failures
+**Why:** before debugging anything, I need the full list of what's broken. Several failures often share one bug,
+and every test I debug later must come from this list, not from a guess.
 ```bash
 python -m pytest -q
 ```
@@ -37,6 +44,7 @@ Probably three bugs. I'll start with the clearest crash, the directory lookup."
 ## Bug 1: Looking up a directory crashes (`test_directory_lookup`)
 
 ### Step 1: Read the traceback (bottom up)
+**Why:** the bottom line says *what* went wrong. The frames above it are the path the code took to get there.
 ```bash
 python -m pytest test/test_lookup.py::LookupTest::test_directory_lookup
 ```
@@ -48,64 +56,104 @@ mako/lookup.py:329      _load
 mako/lookup.py:269      return self._load(srcfile, uri)       ← in get_template
 test/test_lookup.py:42  self.assertRaises(exceptions.TopLevelLookupException, tl.get_template, "/subdir")
 ```
-The `KeyError: '/subdir'` printed above it ("during handling of the above exception") is just a cache miss.
-It's what sends the code into the `except KeyError:` branch that searches the folders.
+- **Bottom line:** it called `open()` on a **folder** (`subdir`).
+- **Path:** test → `get_template` → `_load` → `open`. `util.py` and `template.py` just open whatever path they're given.
+  `lookup.py:269` is where mako **chose** to load this path.
+- The `KeyError: '/subdir'` printed above it ("during handling of the above exception") is just a cache miss.
+  It's what sends the code into the `except KeyError:` branch that searches the folders.
 
-**Say:** "It tried to `open()` a folder as if it were a file."
+**Say:** "It tried to `open()` a folder as if it were a template file. The last place mako decided anything is
+`lookup.py:269`, where it chose to load it."
 
-### Step 2: Read the test
+### Step 2: Read the test (it's the spec)
+**Why:** I need to know what *should* have happened before I can say what's wrong.
+
 Cmd+click `test/test_lookup.py:42` in the terminal:
 ```python
 def test_directory_lookup(self):
     """test that hitting an existent directory still raises LookupError."""
     self.assertRaises(exceptions.TopLevelLookupException, tl.get_template, "/subdir")
 ```
-**Say:** "The docstring is the spec: asking for a folder must count as 'not found', not be opened. So
-somewhere the code decided this folder was a template. `lookup.py:269` is the last mako line before it
-started loading, so the decision is around there."
+**Say:** "The docstring is the spec: asking for a folder must count as 'not found' (`TopLevelLookupException`),
+not be opened. So somewhere the code decided this folder was a template. I want to find that decision."
 
-### Pause 1: The decision line
-**Do:** Cmd+click `mako/lookup.py:269` in the terminal. That line is `return self._load(srcfile, uri)`, and
-**the line just above it is the `if` that decided to load**: `if os.path.exists(srcfile):`. Click left of that
-`if` (a red dot appears), then right-click → Edit Breakpoint → `uri == '/subdir'` (the uri from the test,
-because other tests in the file use this line too). Open `test/test_lookup.py` → **Debug Current Test File**.
+### Pause 1: Why did it decide the folder was a template?
+**Where we are:** mako opened a folder. The last mako line before loading is `lookup.py:269`.
 
-**You see:**
-- CALL STACK: `get_template  lookup.py` ← `test_directory_lookup  test_lookup.py`
-- VARIABLES: `uri = '/subdir'`, `dir = '.../test/templates'`, `srcfile = '.../test/templates/subdir'`
+**Question:** what check did this path pass to get loaded, and why did a folder pass it? If I find the check, I've
+found the decision. Everything after it (`_load`, `open`) just does what it's told.
 
-**DEBUG CONSOLE.** The first line is the `if` itself. The second tests the suspicion from the error message ("Is a directory"):
-```
->>> os.path.exists(srcfile)
-True
->>> os.path.isdir(srcfile)
-True
-```
-**Do:** F10. The yellow line goes to `return self._load(srcfile, uri)`.
+**Get there:**
+1. Cmd+click `mako/lookup.py:269` in the terminal. It opens on `return self._load(srcfile, uri)`.
+2. Look at the line **just above it**: `if os.path.exists(srcfile):`. That `if` is what let us reach the `return`, so
+   it's the decision. Click left of the `if` line number (a red dot appears).
+3. Right-click the red dot → **Edit Breakpoint** → type `uri == '/subdir'`.
+   - Why a condition: every lookup test in the file goes through this line.
+   - Why that text: `'/subdir'` is the uri the test passes on line 42.
+4. Open `test/test_lookup.py` → **Debug Current Test File**.
 
-**What it tells you:** `exists` is true for folders too, so this `if` lets a folder through as a template.
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Who called us? | CALL STACK | always look here first | `get_template lookup.py` ← `test_directory_lookup test_lookup.py` |
+| What path is it about to check? | VARIABLES → `srcfile` | it's in VARIABLES | `'.../test/templates/subdir'` |
+| Which way will the `if` go? | `os.path.exists(srcfile)` | copied from the `if` I'm paused on | `True` |
+| Is that path a file or a folder? | `os.path.isdir(srcfile)` | tests the suspicion from the error ("Is a directory") | `True` |
 
-**Say:** "This `if` is the decision. It asks 'does something exist here?' when it should ask 'is there a file here?'"
+Then F10. The yellow line moves to `return self._load(srcfile, uri)`, so it went into the `if`.
 
-### Same breakpoint, second test: `test_multi_directory_lookup_with_conflicting_names`
-Change the condition to `uri == '/foo.html'` and debug again. First pause: `dir = '.../templates/subdir'`,
-`os.path.isdir(srcfile)` is `True`. F10 goes into `_load`, it crashes, and pressing **F5 never pauses here again**.
-**Say:** "It never gets to the second folder, `othersubdir`, where the real `foo.html` is, because it crashed
-on the folder first."
+**Answer:** the check is `exists()`, and `exists()` is also true for **folders**. So a folder passes as a template.
+
+**Next question:** does the second lookup test fail for the same reason? If so, one fix covers both.
+
+**Say:** "This `if` is the decision. It asks 'does something exist here?' when it should ask 'is there a *file* here?'"
+
+### Pause 2: Same breakpoint, second test (`test_multi_directory_lookup_with_conflicting_names`)
+**Where we are:** `exists()` lets folders through.
+
+**Question:** this test name says "multi directory" and "conflicting names". Does the folder problem also stop it from
+searching the second directory?
+
+**Get there:**
+1. Cmd+click the test's line in its traceback, and read it. It asks for `/foo.html`.
+2. Right-click the same red dot → Edit Breakpoint → change the condition to `uri == '/foo.html'`.
+3. **Debug Current Test File**.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Which folder is it searching? | VARIABLES → `dir` | it's in VARIABLES | `'.../templates/subdir'` (the first of two) |
+| Is the path a folder? | `os.path.isdir(srcfile)` | same check as Pause 1 | `True` |
+| Does it reach the second folder? | F10, then F5 | stepping | F10 goes into `_load`, it crashes, and **F5 never pauses here again** |
+
+**Answer:** in the first folder, `subdir/foo.html` is a **folder**. It's loaded, it crashes, and the loop never reaches
+`othersubdir`, where the real `foo.html` is.
+
+**Next question:** what should the check be? Something that is False for folders.
+
+**Say:** "Same decision line. It crashes on the folder before it ever gets to the second directory."
 
 ### Fix (one word, on the decision line)
+Try it in the console first, while paused on the `if`: `os.path.isfile(srcfile)` gives `False`.
 ```python
 if os.path.isfile(srcfile):          # was: os.path.exists(srcfile)
     return self._load(srcfile, uri)
 ```
-Try it first in the console: `os.path.isfile(srcfile)` gives `False`.
+**Why it works:** for a folder, `isfile` is False, so the loop moves on to the next directory. If none match, it
+reaches the `raise exceptions.TopLevelLookupException(...)` below the loop, which is exactly what the test expects.
 
-**Why it works:** for a folder, `isfile` is False, so the loop moves to the next directory. If none match, it
-reaches `raise exceptions.TopLevelLookupException(...)` below the loop, which is what the test expects.
+**Prove it (same breakpoint):** debug `conflicting_names` again.
+1. First pause, in `subdir`: F10 **skips** the load.
+2. F5 now **pauses a second time**, with `dir = '.../othersubdir'`.
+3. `os.path.isfile(srcfile)` is `True`, and F10 loads the real file.
 
-**Prove it (same breakpoint):** `conflicting_names`, first pause in `subdir`: F10 **skips** the load. F5 now
-**pauses a second time** with `dir = '.../othersubdir'`, `os.path.isfile(srcfile)` is `True`, and F10 loads the
-real file. That second pause is the proof.
+That second pause is the proof that the loop now reaches the second folder. Then run both tests.
+
+### Bug 1 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | Why was a folder loaded? | traceback `lookup.py:269` → the `if` right above | `exists()` is True for folders | same in the other test? |
+| 2 | Does it block the second folder? | same red dot, new condition | crashes in `subdir`, never pauses for `othersubdir` | what's False for folders? → `isfile` |
 
 ---
 
@@ -124,60 +172,79 @@ E     File "memory:0x1042b0200", line 22
 E       __M_writer('            ')
 E   IndentationError: expected an indented block after 'if' statement on line 21
 ```
-**Say:** "The template (`text`) is about five lines, but the error is on line 22 of `memory:...`, and that
-line, `__M_writer(...)`, isn't something in the template. So Mako generated Python from the template, and
-the generated code is what's broken."
+- **Bottom line:** Python's `compile()` says an `if` has no indented body.
+- **The odd part:** the error is on "line 22" of a file called `memory:0x...`, and that line is `__M_writer(...)`.
+  But the template (`text`, printed in the `__init__` frame) is only about 5 lines and has no `__M_writer` in it.
+
+**Say:** "The template is about five lines, but the error is on line 22 of something in memory. So Mako turned the
+template into Python, and that **generated** Python is what's broken."
 
 ### Step 2: Read the test
-Cmd+click `test/test_template.py:924`. The template is `% if True:` / `## comment` / `% endif`: an
-`if` whose body is **only a comment**. All 8 failures have `commented_blank_control` in the name.
+Cmd+click `test/test_template.py:924`. The template is `% if True:` / `## comment` / `% endif`, an
+`if` whose body is **only a comment**. All 8 failures have `commented_blank_control` in their names.
 
-### Pause 1: See the generated code
-**Do:** Cmd+click `mako/template.py:711` in the terminal. Add a breakpoint on
-`code = compile(source, cid, 'exec')` with condition `'## comment' in text` (`text` is this function's
-parameter, the template string from the traceback). Open `test/test_template.py` → **Debug Current Test File**.
+**Say:** "An `if` with only a comment inside. A comment produces no output, so the generated `if` ends up with nothing under it."
 
-**You see:** VARIABLES: `text` (the template) and `source` (a long string). This line compiles `source`,
-so that's the generated Python. Long strings are easier to read printed:
+### Pause 1: What Python did Mako generate?
+**Where we are:** the crash is in `compile()`, but the bad thing is the generated code.
+
+**Question:** what does the generated code actually look like? I want to see the empty `if` with my own eyes before
+I go looking for who wrote it.
+
+**Get there:**
+1. Cmd+click `mako/template.py:711` in the terminal. It opens on `code = compile(source, cid, 'exec')`.
+2. Click left of that line (red dot).
+3. Right-click → Edit Breakpoint → `'## comment' in text`.
+   - Why a condition: every template in the file gets compiled here.
+   - Why that text: `text` is this function's parameter, and the traceback showed it contains `## comment`.
+4. Open `test/test_template.py` → **Debug Current Test File**.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What's being compiled? | VARIABLES → `source` | the line I'm paused on compiles `source` | a long string |
+| What's in it, readably? | `print(source)` | `source` is a long string, and printing shows the newlines | see below |
+
 ```
->>> print(source)
-...
 20         __M_writer('\n')
 21         if True:
 22         __M_writer('            ')
 23         return ''
 ```
-**What it tells you:** `if True:` has nothing under it. The `## comment` produced no Python, so the `if` is
-empty, and Python needs at least `pass` there.
+**Answer:** line 21 is `if True:` with **nothing indented under it**. The `## comment` produced no Python, and Python
+needs at least `pass` in an empty block.
 
-**Say:** "Compiling is only where it crashed. The bad code was **generated** earlier. I need to find what writes
-these lines."
+**Next question:** who writes these generated lines, and who should have added the `pass`?
 
-### Pause 2: Find what writes the generated lines (choke point)
-**Do:**
-- Read upwards in the frame you're paused in (`_compile_text`): `source, lexer = _compile(template, text, ...)`.
-- Cmd+click `_compile`. It does `node = lexer.parse()`, then `source = codegen.compile(node, ...)`.
-- Cmd+click `compile`, which opens `codegen.py`. Its docstring says *"Generate module source code given a
-  parsetree node"*, and the top of the file says *"rendering a parsetree … into module source code."*
-- Inside it, `printer = PythonPrinter(buf)`. Cmd+click `PythonPrinter`, which opens `pygen.py`: *"utilities for
-  generating and formatting literal Python code."*
-- One of its methods is `def writeline(self, line)`: *"print a line of python."*
+**Say:** "Compiling is only where it crashed. The bad code was **generated** earlier, so I need to find what writes these lines."
 
-**Say:** "Every generated line goes through `writeline`. I'll stop it when it writes `if True:` and the Call Stack
-will tell me who's responsible."
+### Pause 2: Who wrote the `if True:` line? (find the choke point)
+**Where we are:** the generated code has `if True:` with no body.
 
-Click left of the **first line inside `writeline`** → Edit Breakpoint → `line == 'if True:'` (copied from the
-`print(source)` output). Remove the Pause 1 breakpoint and restart (Cmd+Shift+F5).
+**Question:** which code writes `if True:`? If I pause exactly when that line is written, the Call Stack shows me the
+writer, and the decision about `pass` will be right there.
 
-**You see (CALL STACK):**
-```
-writeline              pygen.py
-visitControlLine       codegen.py      ← click this
-accept_visitor         parsetree.py
-write_render_callable  codegen.py
-...
-```
-Click `visitControlLine`. The yellow line is `self.printer.writeline(text)`, and right below it:
+**Get there (follow the code that produced `source`):**
+1. In the frame you're paused in (`_compile_text`), read upwards: `source, lexer = _compile(template, text, ...)`.
+   **Why:** that's where `source` was made.
+2. Cmd+click `_compile`. It does `node = lexer.parse()`, then `source = codegen.compile(node, ...)`.
+3. Cmd+click `compile`, which opens `codegen.py`. The docstring says *"Generate module source code given a
+   parsetree node"*, and the top of the file says *"rendering a parsetree … into module source code."*
+   **That's the code generator.**
+4. Inside it, `printer = PythonPrinter(buf)`. Cmd+click `PythonPrinter`, which opens `pygen.py`: *"utilities for
+   generating and formatting literal Python code."*
+5. One of its methods is `def writeline(self, line)`: *"print a line of python."* **Every generated line goes through it.**
+6. Click left of the **first line inside `writeline`** (red dot) → Edit Breakpoint → `line == 'if True:'`.
+   **Why that text:** it's copied from the `print(source)` output.
+7. Remove the Pause 1 red dot and restart (Cmd+Shift+F5).
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Is this the right line? | VARIABLES → `line` | it's in VARIABLES | `'if True:'` |
+| Who's writing it? | CALL STACK | the whole point of this breakpoint | `writeline pygen.py` ← **`visitControlLine codegen.py`** ← `accept_visitor parsetree.py` ← `write_render_callable codegen.py` … |
+
+Click the **`visitControlLine`** frame. The yellow line is `self.printer.writeline(text)`, and right below it:
 ```python
 children = node.get_children()
 # this covers the two situations where we want to insert a pass:
@@ -189,22 +256,33 @@ if (not children or
         compat.all((node.is_ternary(c.keyword) or c.isend) for c in children)):
     self.printer.writeline("pass")
 ```
-**Say:** "This is where the `if` line is written, and the code right after it decides whether to add a `pass`.
-That's the decision I care about."
+**Answer:** `visitControlLine` writes `if True:`. Right after that, this `if` decides whether to add `pass`
+(the comment above it even says so).
 
-### Pause 3: Watch the decision
-**Do:** breakpoint on that `if (not children or` line (it's in the frame on screen), F5.
+**Next question:** why did this `if` decide **not** to add `pass`?
 
-**You see (VARIABLES):** `children`. Expand it to see `[0]` a **Comment** (the `## comment`) and `[1]` a
-**ControlLine** with `keyword = 'endif'`. The condition's middle part, copied into the console:
-```
->>> compat.all(isinstance(c, parsetree.ControlLine) for c in children)
-False
-```
-F10: it **skips** `self.printer.writeline("pass")`.
+**Say:** "This is where the `if` line is written, and the code right after it decides whether to add a `pass`. That's
+the decision I care about."
 
-**What it tells you:** the rule is "add `pass` if every child is a control line (else/elif/endif)". The
-**Comment** breaks the rule, even though a comment generates no code.
+### Pause 3: Why was no `pass` added?
+**Where we are:** this `if` decides on `pass`, and it said no.
+
+**Question:** what are the `children`, and which part of the condition is False?
+
+**Get there:** click left of the `if (not children or` line (it's in the frame on screen, red dot), then F5.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What's inside the `if` block? | VARIABLES → expand `children` | it's in VARIABLES | `[0]` **Comment**, `[1]` **ControlLine** with `keyword = 'endif'` |
+| Is it empty? | `not children` | copied from part 1 of the condition | `False` (there are 2 children) |
+| Are all children control lines? | `compat.all(isinstance(c, parsetree.ControlLine) for c in children)` | copied from part 2 of the condition | **`False`** |
+| Does it add `pass`? | F10 | stepping | it **skips** `self.printer.writeline("pass")` |
+
+**Answer:** the rule is "add `pass` if every child is a control line (else/elif/endif)". The **Comment** breaks that
+rule, even though a comment generates no code.
+
+**Next question:** how do I make the rule allow for comments without breaking the `keyword` check (a Comment has no `.keyword`)?
 
 **Say:** "A comment produces no Python, so it should count as empty, just like the `endif`. The check doesn't allow for comments."
 
@@ -218,9 +296,16 @@ if (not children or
     self.printer.writeline("pass")
 ```
 **Why it works:** comments now pass the "nothing real inside" check. The keyword check only looks at
-ControlLines, because a Comment has no `.keyword`. So `if True:` with only a comment gets a `pass`.
+ControlLines, because a Comment has no `.keyword`. So an `if True:` containing only a comment gets a `pass`.
 
-**Prove it (same breakpoint):** F10 now goes **into** `writeline("pass")`. Then the 8 tests pass.
+**Prove it (same breakpoint):** F10 now goes **into** `writeline("pass")`. Then all 8 tests pass.
+
+### Bug 2 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | What Python was generated? | traceback `template.py:711`, condition on `text` | `if True:` with an empty body | who writes these lines? |
+| 2 | Who wrote `if True:`? | Cmd+click `_compile` → `compile` → `PythonPrinter` → `writeline`, conditional bp | Call Stack: `visitControlLine`, with the `pass` check right after | why no `pass`? |
+| 3 | Why no `pass`? | red dot on the `if` in that frame | `children` = [Comment, ControlLine], "all ControlLine" is False | allow Comment |
 
 ---
 
@@ -239,10 +324,15 @@ Line them up:
 expected:  repr(lambda x, y: (x + y))
 actual:    repr(lambda , : (x + y))
 ```
-**Say:** "No crash, the output is wrong. Only the lambda's argument names are missing. The commas are there and
-`x + y` in the body is fine. There's no crash site, so I start where the test compares, line 367."
+**Say:** "No crash, the output is wrong. Only the lambda's argument names are missing. The commas are there, and
+`x + y` in the body is fine. With no crash site, I start where the test compares, line 367."
+
+**Why this changes the approach:** with a crash, the traceback points at the crash site. With wrong output, it only
+points at the comparison, so I have to work out **who wrote the wrong part** myself.
 
 ### Step 2: Read upwards from the failing line, and learn what an AST is from the code
+**Why:** I don't know this code. Before setting any breakpoint, I want to know what produced `newcode`.
+
 Cmd+click `test/test_ast.py:367`:
 ```python
 astnode = pyparser.parse(code)                          # made from `code`
@@ -250,63 +340,102 @@ newcode = pyparser.ExpressionGenerator(astnode).value()  # made from `astnode`
 if "lambda" in code:
     eq_(code, newcode)                                   # ← fails here
 ```
-Scroll up to the test's docstring: *"test the round trip of expressions to AST back to python source"*.
-- Cmd+click `parse`, which opens `pyparser.py`: *"Parse an expression into AST"*. Cmd+click `_ast_util.parse`, then read the
-  docstring at the top of `_ast_util.py`: *"…process **trees** of the Python abstract syntax grammar…"*.
+- Scroll up to the test's docstring: *"test the round trip of expressions to AST back to python source"*.
+- I don't know what an AST is, so Cmd+click `parse`, which opens `pyparser.py`: *"Parse an expression into AST"*.
+- Cmd+click `_ast_util.parse`, then read the docstring at the top of `_ast_util.py`: *"…process **trees** of the Python
+  abstract syntax grammar…"*.
 - So an **AST** is the Python code turned into a **tree of objects**: `parse` is code → tree, and `ExpressionGenerator` is tree → code.
 
 **Say:** "I didn't know what an AST was, so I followed `parse` and read its docstrings. It's a tree version of the code.
 The names get lost either going into the tree or coming back out."
 
 ### Pause 1: Is the tree OK? (cut the problem in half)
-**Do:** click left of **line 367** (`eq_(code, newcode)`) → Edit Breakpoint → `"lambda" in code`.
-**Debug Current Test File** on `test/test_ast.py`.
+**Where we are:** code → tree → code, and the names are missing at the end.
 
-**You see (VARIABLES):** `code = 'repr(lambda x, y: (x + y))'`, `newcode = 'repr(lambda , : (x + y))'`.
-Expand **`astnode`**, following the labels: `body` → `[0]` → `value` (Call) → `args` → `[0]` (**Lambda**) → `args`
-→ `args` → `[0]` **`arg: 'x'`**, `[1]` **`arg: 'y'`**.
+**Question:** is the tree in the middle still holding `x` and `y`?
+- If **yes**, the parsing half is fine, and the bug is in turning the tree back into code.
+- If **no**, the parser lost them.
+
+Checking the middle means I only have to dig into one half.
+
+**Get there:**
+1. Cmd+click `test/test_ast.py:367` in the terminal. Click left of `eq_(code, newcode)` (red dot).
+2. Right-click → Edit Breakpoint → `"lambda" in code`. **Why:** copied from the `if` right above the line. This
+   loop runs for many expressions, and only the lambda ones are compared.
+3. **Debug Current Test File** on `test/test_ast.py`.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Expected vs actual | VARIABLES → `code`, `newcode` | in VARIABLES | `'repr(lambda x, y: (x + y))'` vs `'repr(lambda , : (x + y))'` |
+| Does the tree have the names? | VARIABLES → expand `astnode`: `body` → `[0]` → `value` (Call) → `args` → `[0]` (**Lambda**) → `args` → `args` | follow the labels: I'm looking for the lambda, then its args | `[0]` **`arg: 'x'`**, `[1]` **`arg: 'y'`** |
+
+**Answer:** the tree still has `x` and `y`. Parsing is fine.
+
+**Next question:** where in the tree → code half do the names get dropped?
 
 **Say:** "The tree still has `x` and `y`, so parsing is fine. They're lost in the tree → code half, `ExpressionGenerator`."
 
 ### Pause 2: Who writes `lambda `? (choke point)
-**Do:**
-- Cmd+click `ExpressionGenerator` (on the `newcode =` line). It sets `self.generator = _ast_util.SourceGenerator(...)`, and
-  its `value()` is `return ''.join(self.generator.result)`.
-- Cmd+click `SourceGenerator`: *"transform a well formed syntax tree into python sourcecode"*. Just below is
-  `def write(self, x)`, which ends with `self.result.append(x)`. **Every piece of output goes through `write`.**
+**Where we are:** the names are lost while turning the tree back into text.
 
-Click left of the **first line inside `write`** → Edit Breakpoint → `x == 'lambda '` (the text that comes out right
-before the missing names). Stop, remove the test breakpoint, and debug again.
+**Question:** which code handles the lambda's arguments? The output is built from small pieces of text. If I pause when
+`lambda ` is written (the piece right **before** the missing names), the Call Stack shows the lambda-writing code.
 
-**You see:**
-- DEBUG CONSOLE, copied from `value()`: `''.join(self.result)` gives `'repr('`, the output so far.
-- CALL STACK:
-  ```
-  write          _ast_util.py
-  visit_Lambda   _ast_util.py     ← click this
-  visit          _ast_util.py
-  visit_Call     _ast_util.py
-  ...
-  ```
-  Click `visit_Lambda`: it writes `'lambda '`, then calls **`self.signature(node.args)`**.
+**Get there (find where text is written):**
+1. Cmd+click `ExpressionGenerator` on the `newcode =` line. It sets `self.generator = _ast_util.SourceGenerator(...)`, and
+   its `value()` is `return ''.join(self.generator.result)`. So the output is the joined `result` list.
+2. Cmd+click `SourceGenerator`. Its docstring: *"transform a well formed syntax tree into python sourcecode"*. Just below
+   is `def write(self, x)`, which ends with `self.result.append(x)`. **Every piece of output goes through `write`.**
+3. Click left of the **first line inside `write`** (red dot) → Edit Breakpoint → `x == 'lambda '`.
+   **Why that text:** it's what appears in the output just before the missing names.
+4. Remove the test's red dot, stop (Shift+F5), and debug again.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Output so far | `''.join(self.result)` | copied from `value()` in step 1 | `'repr('` |
+| Who's writing `lambda `? | CALL STACK | the point of this breakpoint | `write` ← **`visit_Lambda`** ← `visit` ← `visit_Call` … |
+
+Click the **`visit_Lambda`** frame. It writes `'lambda '`, then calls **`self.signature(node.args)`**.
+
+**Answer:** `visit_Lambda` writes `lambda `, then hands the arguments to `signature`.
+
+**Next question:** does `signature` write the names?
 
 **Say:** "`visit_Lambda` writes `lambda `, then `signature` writes the arguments. That's where the names go missing."
 
-### Pause 3: Inside `signature`, watch nothing get written
-**Do:** in WATCH, click **+** → `''.join(self.result)` (copied from `value()`). Shift+F11 out of `write` into
-`visit_Lambda`, F10 to `self.signature(node.args)`, then F11 into it. F10 until the yellow line is on
-**`self.visit(arg)`** (after `write_comma()`).
+### Pause 3: Does `signature` write the names?
+**Where we are:** `signature` is responsible for the arguments.
 
-**You see:**
-- VARIABLES: `arg`. Its value is `<ast.arg object …>`. Expand it to see **`arg: 'x'`**. The name is right there.
-- WATCH: `''.join(self.result)` = `'repr(lambda '`.
+**Question:** when `signature` handles `x`, does anything get added to the output?
 
-**Do:** F10 over `self.visit(arg)`. WATCH **doesn't change**.
+**Get there:**
+1. WATCH panel → **+** → `''.join(self.result)`. **Why:** copied from `value()`. Watch updates on every step, so I can
+   see the output being built.
+2. Shift+F11 (out of `write`, back into `visit_Lambda`).
+3. F10 until the yellow line is on `self.signature(node.args)`, then F11 (into it).
+4. F10 until the yellow line is on **`self.visit(arg)`** (after `write_comma()`).
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What's being visited? | VARIABLES → `arg` | in VARIABLES | `<ast.arg object …>`, expand it → **`arg: 'x'`** |
+| Output before | WATCH | set in step 1 | `'repr(lambda '` |
+| Output after | F10 over `self.visit(arg)`, then WATCH | stepping | **unchanged**: `'repr(lambda '` |
+
+**Answer:** `visit(arg)` ran and wrote **nothing**, even though the name `x` is right there in `arg.arg`.
+
+**Next question:** why does `visit` do nothing for an `arg` node?
 
 **Say:** "`visit(arg)` ran and wrote nothing, even though the name is in `arg.arg`."
 
-### Pause 4: Step into `visit` to see why
-**Do:** F10 round the loop to the second `self.visit(arg)` (for `y`), then **F11** into `visit`:
+### Pause 4: Why does `visit` write nothing?
+**Where we are:** `visit(arg)` is the call that does nothing.
+
+**Question:** what happens inside `visit` for an `arg` node?
+
+**Get there:** F10 round the loop to the second `self.visit(arg)` (for `y`), then **F11** into `visit`:
 ```python
 def visit(self, node):
     f = self.get_visitor(node)
@@ -314,41 +443,46 @@ def visit(self, node):
         return f(node)
     return self.generic_visit(node)
 ```
-F10 once. VARIABLES shows **`f = None`**. Cmd+click `get_visitor`: `method = 'visit_' + node.__class__.__name__`.
-Copy it into the console:
-```
->>> 'visit_' + node.__class__.__name__
-'visit_arg'
-```
-Cmd+F `def visit_arg` in this file finds **no results**. F10: it goes to `return self.generic_visit(node)`. F11 into it:
-it only visits fields that are `AST` nodes. `arg` is the plain string `'y'`, so it's **skipped** and nothing is written.
+F10 once.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Did it find a visitor? | VARIABLES → `f` | in VARIABLES | **`None`** |
+| What name does it look for? | Cmd+click `get_visitor`: `method = 'visit_' + node.__class__.__name__`, then type `'visit_' + node.__class__.__name__` | copied from `get_visitor` | `'visit_arg'` |
+| Does `visit_arg` exist? | Cmd+F `def visit_arg` in this file | the name I just saw in the console | **no results** |
+| What happens instead? | F10 → `return self.generic_visit(node)`, then F11 into it | stepping | it only visits fields that are `AST` nodes, and `arg` is the plain string `'y'`, so it's **skipped** |
 
 **Compare with what works:** a few lines below in `signature`, `*args` is written with
-`self.write('*' + arg_stringname(node.vararg))`, which is why `*arg`/`**kw` come out fine.
+`self.write('*' + arg_stringname(node.vararg))`. That's why `*arg` and `**kw` come out fine.
 
-**Say:** "`visit` looks for `visit_arg`. There isn't one, so it falls back to `generic_visit`, which never writes
-text. That's the bug."
+**Answer:** there's no `visit_arg`, so `visit` falls back to `generic_visit`, which never writes text.
+
+**Next question (the fix):** what should `visit_arg` write? The name, which is in `node.arg`.
+
+**Say:** "`visit` looks for `visit_arg`. There isn't one, so it falls back to `generic_visit`, which never writes text. That's the bug."
 
 ### Fix (add the missing visitor, next to `visit_Name`)
+Check it first in the console: `node.arg` gives `'y'`.
 ```python
 def visit_arg(self, node):
     self.write(node.arg)
 ```
-Check first in the console: `node.arg` gives `'y'`.
-
 **Why it works:** `get_visitor` now finds `visit_arg`, which writes the name.
 
-**Prove it (same breakpoint):** F10 over `self.visit(arg)` and WATCH changes to `'repr(lambda x'`. Then the test passes.
+**Prove it (same breakpoint):** F10 over `self.visit(arg)`, and WATCH changes to `'repr(lambda x'`. Then the test passes.
+
+### Bug 3 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | Is the tree OK? | traceback `test_ast.py:367` | `astnode` has `x`, `y` | who writes the text? |
+| 2 | Who writes `lambda `? | Cmd+click `ExpressionGenerator` → `SourceGenerator` → `write`, conditional bp | Call Stack: `visit_Lambda` → `signature` | does `signature` write names? |
+| 3 | Does `signature` write names? | Shift+F11, F10, F11 | WATCH unchanged after `visit(arg)` | why does `visit` do nothing? |
+| 4 | Why does `visit` do nothing? | F11 into `visit` | `f = None`, no `visit_arg` | write `node.arg` |
 
 ---
 
-## Summary
-| Bug | How you got to the decision line | Decision line | Fix |
-|---|---|---|---|
-| 1 | traceback `lookup.py:269` → the `if` above it | `if os.path.exists(srcfile)` | `isfile` |
-| 2 | traceback `template.py:711` → `print(source)` → Cmd+click to `writeline` → conditional bp → Call Stack `visitControlLine` | the `pass` rule ignores Comments | count `Comment` as empty |
-| 3 | test line 367 → read upwards → Cmd+click to `write` → conditional bp → Call Stack `visit_Lambda` → `signature` → `visit` | no `visit_arg`, so `generic_visit` writes nothing | add `visit_arg` |
-
+## Overall
 | Kind | Where to start |
 |---|---|
 | Crash (1, 2) | the traceback's last library line, then the `if` that decided |

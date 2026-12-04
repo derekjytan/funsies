@@ -1,21 +1,31 @@
 # Colander bug squash: walkthrough and solution
 
-Two planted bugs, **4 failing tests**. All outputs below are real. They come from the original commit
+Two planted bugs, **4 failing tests**. The tracebacks below are real. They come from the original commit
 (`796f420`), with the bugs still in. This folder now has both fixes in `src/colander/__init__.py`, so
-the suite shows `506 passed`. Each fix site has a `# BUG N` comment with the original line, how it was found, and why the fix works. The flow follows [../README.md](../README.md).
+the suite shows `506 passed`. Each fix site has a `# BUG N` comment with the original line, how it was found,
+and why the fix works. The flow follows [../README.md](../README.md):
+- **every pause starts with a question** and says why we're asking it
+- every expression says where it came from
+- no Ctrl+G
 
 ## Setup (interview: a fresh clone opened on its own)
 ```bash
 python3 -m venv venv && source venv/bin/activate
+which python                       # must point into ./venv
 pip install -e ".[testing]"        # or follow the repo's README / contributing.md
-python -m pytest tests --no-cov    # the README says bare `pytest`; use python -m so it's the venv's pytest. expects "502 passing tests and 4 failures"
+python -m pytest tests --no-cov    # the README says bare `pytest`; use python -m so it's the venv's pytest
 ```
-Debug with **Python: Debug Current Test File** on `tests/test_colander.py`, or use
-`python -m pytest <node id> --no-cov --pdb`.
+The README says to expect "502 passing tests and 4 failures".
+
+Cmd+Shift+P → **Python: Select Interpreter** → `./venv`. Debug with **Python: Debug Current Test File** on
+`tests/test_colander.py`. It runs the **whole file**, which is why some breakpoints get a condition.
+Fallback: `python -m pytest <node id> --no-cov --pdb`.
 
 ---
 
-## Step 0: Run the suite
+## Step 0: Run the suite and group the failures
+**Why:** I need the full list of what's broken before debugging anything. Several failures often share one bug,
+and every test I debug later must come from this list.
 ```
 FAILED tests/test_colander.py::TestInvalid::test_nested_all_validator_deeply_nested
 FAILED tests/test_colander.py::TestInvalid::test_nested_all_validator_one_layer
@@ -23,96 +33,121 @@ FAILED tests/test_colander.py::TestInvalid::test_validator_returns_none - TypeEr
 FAILED tests/test_colander.py::TestSequenceSchema::test_sequence_schema_default
 4 failed, 502 passed
 ```
-**Say:** "Three `TestInvalid` failures about `All` validators and None messages, so probably one bug.
-And one `SequenceSchema` default failure, probably a second bug."
+**Say:** "Three `TestInvalid` failures about `All` validators, so probably one bug. And one `SequenceSchema`
+default failure, probably a second bug. I'll start with `test_validator_returns_none`, because it has the
+simplest name."
 
 ---
 
 ## Bug 1: `All` builds a bad message list (3 tests)
 
-### Step 1: Read the traceback (`test_validator_returns_none`, the simplest)
+### Step 1: Read the traceback (bottom up)
+**Why:** the bottom line says *what* went wrong. The frames above it are the path the code took to get there.
 ```
 tests/test_colander.py:199   result = exc.asdict()
 self = Invalid(<SchemaNode ... (named node1)>, ['validator1', None, 'validator3', None])
 src/colander/__init__.py:221     msgs = separator.join(msgs)
 E   TypeError: sequence item 1: expected str instance, NoneType found
 ```
-The deeply nested test shows the same crash, but with `list found`:
-`self = Invalid(..., [[[['msg1', None], 'msg2'], None], 'msg3'])`.
+- **Bottom line:** `join` got a `None` where it needs a string.
+- **Path:** the test calls `exc.asdict()`, which crashes inside, on `separator.join(msgs)`.
+- **pytest's `self =` line:** the exception we called `asdict()` on **already holds** `['validator1', None, 'validator3', None]`.
 
-**Say:** "`join` needs a flat list of strings. We're giving it None, or lists inside lists. pytest's `self=` shows
-the exception's `msg` is already like that, so the bad value was **built before** `asdict` ran."
+(The deeply nested test shows the same crash with `list found` instead, and
+`self = Invalid(..., [[[['msg1', None], 'msg2'], None], 'msg3'])`.)
 
-### Step 2: Read the test
-**Do:** Cmd+click `tests/test_colander.py:199` in the traceback. Read upwards from `result = exc.asdict()`:
+**Say:** "`join` needs a flat list of strings, and it got a None. pytest's `self=` shows the exception's message
+**already** has the None in it. So the bad value may have been built before `asdict` ran. I'll check."
+
+### Step 2: Read the test (it's the spec)
+**Why:** I need to know what *should* happen before I can say what's wrong.
+
+Cmd+click `tests/test_colander.py:199` in the terminal, and read upwards from `result = exc.asdict()`:
 ```python
-validator = colander.All(validator1, validator2, validator3, validator4)   # 2 and 4 raise Invalid(node, None)
+validator1 = DummyValidator("validator1")
+validator2 = DummyValidatorWithMsgNone()        # raises colander.Invalid(node, None)
+validator3 = DummyValidator("validator3")
+validator4 = DummyValidatorWithMsgNone()
+validator = colander.All(validator1, validator2, validator3, validator4)
 with self.assertRaises(colander.Invalid) as cm:
     validator(node, None)
 exc = cm.exception
 result = exc.asdict()
 self.assertEqual(result, {"node1": "validator1; validator3"})
 ```
-**Say:** "`All` runs four validators. Two of them raise with a `None` message. The test wants the None ones
-**dropped**: `validator1; validator3`."
+**Say:** "`All` runs four validators. Two of them raise with a `None` message, meaning 'no message'. The test wants
+the Nones **dropped**: `validator1; validator3`."
 
-### Pause 1: The crash site
-**Do:** Cmd+click `src/colander/__init__.py:221` in the same traceback. It opens on `msgs = separator.join(msgs)`.
-Two lines above it is `msgs = interpolate(msgs)`. Cmd+click `interpolate`: it uses `yield`, so it returns a
-generator, and on line 221 VARIABLES would only show `<generator object>`. So put the red dot on
-**`msgs = interpolate(msgs)`** instead, where `msgs` is still a list.
-Other tests go through `asdict` too, so right-click the dot → Edit Breakpoint → condition
-`not all(isinstance(m, str) for m in msgs)`. That's the error message turned into a check: "not every item is a str".
-Open `tests/test_colander.py` → **Debug Current Test File**.
+### Pause 1: Is `asdict` the one that makes the bad list, or is it handed one?
+**Where we are:** `join` crashed on a None, and pytest's `self=` hints that the None was already in the exception.
 
-**You see:**
-```
-CALL STACK   asdict __init__.py / test_validator_returns_none test_colander.py 199
-VARIABLES    msgs = ['validator1', None, 'validator3', None]
-             exc  = Invalid(... ['validator1', None, 'validator3', None])
-```
-(If the CALL STACK shows a different failing test, such as a nested one, that's fine. F5 until it's this one, or just
-follow that one, since it's the same bug.)
+**Question:** where does the list `join` gets come from? Does `asdict` build it wrong, or just pass along what the
+exception already had? That tells me whether to fix `asdict` or look further back.
 
-**Read backwards** to where `msgs` was filled, a few lines up: `exc.msg and msgs.extend(exc.messages())`.
-Cmd+click `messages` and read its docstring: *"If the `msg` attribute is iterable, it is returned. … If the value is
-`None`, an empty list is returned."*
+**Get there:**
+1. Cmd+click `src/colander/__init__.py:221` in the same traceback. It opens on `msgs = separator.join(msgs)`.
+2. Look two lines up: `msgs = interpolate(msgs)`. Cmd+click `interpolate`. It uses `yield`, so it returns a
+   **generator**, and on the `join` line VARIABLES would only show `<generator object>`.
+3. So click left of **`msgs = interpolate(msgs)`** instead (red dot). There `msgs` is still a plain list.
+4. Right-click the red dot → **Edit Breakpoint** → `not all(isinstance(m, str) for m in msgs)`.
+   - Why a condition: other tests in the file go through `asdict` too.
+   - Why that text: it's the error message turned into a check: "not every item is a str".
+5. Open `tests/test_colander.py` → **Debug Current Test File**.
 
-**What it tells you:** `exc.msg` is already the list `['validator1', None, 'validator3', None]`. `messages()` hands a
-list back unchanged, so `asdict` is only **passing along** a bad msg. Who built that list?
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Which test are we in? | CALL STACK | always look here first | `asdict __init__.py` ← `test_validator_returns_none test_colander.py` (if it's one of the nested tests, F5, or follow that one: it's the same bug) |
+| What's the list? | VARIABLES → `msgs` | in VARIABLES | `['validator1', None, 'validator3', None]` |
+| Where was `msgs` filled? | read up a few lines in this function | it's on screen | `exc.msg and msgs.extend(exc.messages())` |
+| What does `messages()` do? | Cmd+click `messages`, read the docstring | I don't know it yet | *"If the `msg` attribute is iterable, it is returned. … If the value is `None`, an empty list is returned."* |
+| What's the exception's own msg? | VARIABLES → expand `exc` → `msg` | in VARIABLES | `['validator1', None, 'validator3', None]` |
 
-**Say:** "The Nones are already inside the exception's message, so asdict isn't the cause. I need to find who created
-this exception."
+**Answer:** the exception's `msg` is **already** the bad list. `messages()` hands a list back unchanged, so
+`asdict` is only **passing along** a bad message. It didn't create it.
 
-### Pause 2: The creator (not on the stack anymore, so click the test frame)
-**Do:** in CALL STACK, click the `test_validator_returns_none` frame. Reading up from line 199, `exc` came from
-`validator(node, None)`, and `validator = colander.All(...)`. Cmd+click `All` to open the class, and scroll down
-to its `__call__` (the method that runs when you call `validator(...)`):
-```python
-excs = []
-for validator in self.validators:
-    try:
-        validator(node, value)
-    except Invalid as e:
-        excs.append(e)
-if excs:
-    exc = Invalid(node, [exc.msg for exc in excs])
-```
-Put a red dot on the `exc = Invalid(...)` line and restart (Cmd+Shift+F5).
+**Next question:** who created this exception with that message? It was made earlier, so it's not on the stack anymore.
 
-**You see (VARIABLES):** expand `excs`. There are four `Invalid`s, with `msg = 'validator1'`, `None`, `'validator3'`, `None`.
+**Say:** "The Nones are already inside the exception's message, so `asdict` isn't the cause. I need to find who
+created this exception."
 
-**DEBUG CONSOLE.** The first line is copied from the line you're paused on. The second uses `messages()`, the method
-whose docstring you just read in Pause 1:
-```
->>> [exc.msg for exc in excs]
-['validator1', None, 'validator3', None]
->>> [m for e in excs for m in e.messages()]
-['validator1', 'validator3']
-```
-**What it tells you:** this line uses the raw `.msg`, which keeps the None (and, in the nested tests, keeps an inner
-`All`'s list as one element). `messages()` already turns None into `[]` and returns a list as-is, so looping
-over it drops the Nones and flattens the lists.
+### Pause 2: Who created the exception with the bad list?
+**Where we are:** the exception arrived at `asdict` with `['validator1', None, 'validator3', None]` as its msg.
+
+**Question:** where was that exception built, and why did it keep the Nones? The creator isn't on the Call Stack
+anymore (it already returned), so I go back to the test and follow where `exc` came from.
+
+**Get there:**
+1. In CALL STACK, click the `test_validator_returns_none` frame. Read up from line 199: `exc = cm.exception`, which
+   came from `validator(node, None)`, and `validator = colander.All(...)`.
+2. Cmd+click `All` to open the class. Its docstring says *"Composite validator which succeeds if none of its
+   subvalidators raises"*. Scroll down to its `__call__` (it's what runs when you call `validator(...)`):
+   ```python
+   excs = []
+   for validator in self.validators:
+       try:
+           validator(node, value)
+       except Invalid as e:
+           excs.append(e)
+   if excs:
+       exc = Invalid(node, [exc.msg for exc in excs])
+   ```
+   **That line builds the exception**, so it gets the red dot.
+3. Click left of `exc = Invalid(node, [exc.msg for exc in excs])` (red dot). Restart (Cmd+Shift+F5).
+   It stops here before `asdict` ever runs.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What did the validators raise? | VARIABLES → expand `excs` | in VARIABLES | four `Invalid`s: `msg = 'validator1'`, `None`, `'validator3'`, `None` |
+| What list does this line build? | `[exc.msg for exc in excs]` | copied from the line I'm paused on | `['validator1', None, 'validator3', None]` |
+| Would `messages()` do better? | `[m for e in excs for m in e.messages()]` | uses `messages()`, whose docstring I read in Pause 1 | `['validator1', 'validator3']` |
+
+**Answer:** this line uses the raw `.msg`, which keeps the None. In the nested tests, it also keeps an inner `All`'s
+**list** as one element. `messages()` already turns None into `[]` and returns a list as-is, so looping over it drops
+the Nones and flattens the lists.
+
+**Next question (the fix):** swap `.msg` for `messages()` on this line.
 
 **Say:** "This is where the list is created. It takes raw `.msg`. Using `messages()` drops the None and unpacks the lists."
 
@@ -124,8 +159,14 @@ exc = Invalid(node, [m for e in excs for m in e.messages()])
 of those into one flat list. With nested `All`s, each inner `All` has already flattened its own msg, so it works at
 any depth.
 
-**Prove it:** same breakpoint, F10. Now `exc.msg` in VARIABLES is `['validator1', 'validator3']`. The conditional
-breakpoint in `asdict` no longer stops, and all 3 `TestInvalid` tests pass.
+**Prove it (same breakpoint):** restart, and at the same red dot, F10. Now VARIABLES shows `exc.msg` as
+`['validator1', 'validator3']`. The conditional breakpoint in `asdict` no longer stops, and all 3 `TestInvalid` tests pass.
+
+### Bug 1 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | Does `asdict` make the bad list, or get handed it? | traceback `__init__.py:221` → one line up (generator), condition from the error | `exc.msg` already has the Nones | who built the exception? |
+| 2 | Who built it? | Call Stack test frame → Cmd+click `All` → `__call__` | `[exc.msg for exc in excs]` keeps None and lists | use `messages()` |
 
 ---
 
@@ -136,30 +177,80 @@ breakpoint in `asdict` no longer stops, and all 3 `TestInvalid` tests pass.
 E   AssertionError: Lists differ: [] != ['abc'] : Empty lists should apply defaults just like lists with null values
 tests/test_colander.py:4195
 ```
+**Say:** "No crash, just a wrong value: `[]` where it wanted `['abc']`. The message tells me the rule: empty lists
+should get defaults just like lists with null values."
+
+**Why this changes the approach:** there's no crash site, so the traceback only points at the comparison. I start
+from the test and follow the value that came out wrong.
+
 ### Step 2: Read the test
+Cmd+click `tests/test_colander.py:4195` in the terminal (the `assertEqual`), and read up:
 ```python
-item = colander.SchemaNode(colander.String(), default="abc")
+class MySchema(colander.SequenceSchema):
+    item = colander.SchemaNode(colander.String(), default="abc")
+schema = MySchema()
 result1 = schema.serialize([])              # gives []
 result2 = schema.serialize([colander.null]) # gives ['abc']
+self.assertEqual(result1, result2, "Empty lists should apply defaults just like lists with null values")
 ```
-**Say:** "A list with a null item gets the default. An empty list gets nothing. The test says they should match."
+**Say:** "A list with a null item gets the item's default, `'abc'`. An empty list gets nothing. The test says they
+should match. So I'll follow both calls and see where their paths split."
 
-### Pause 1: Follow `serialize([])`
-**Do:** Cmd+click `tests/test_colander.py:4195` in the traceback (the `assertEqual`). Read up two lines and
-put the red dot on `result1 = schema.serialize([])`, then **Debug Current Test File**. Step Into (F11) to get
-`SchemaNode.serialize`: `if appstruct is null: appstruct = self.default`, then `self.typ.serialize(...)`.
-Step Into that to get `Sequence.serialize`, then step to its `_impl` call and Step Into.
+### Pause 1: What happens to `[]` inside `serialize`?
+**Where we are:** `serialize([])` returns `[]`.
 
-**You see in `_impl`:** `for num, subval in enumerate(value):` with VARIABLES `value = []`.
-Step Over, and the loop body **never runs**. `result = []` is returned.
+**Question:** where does the empty list go, and does anything ever ask for the item's default? I follow the
+**failing** call first.
 
-### Pause 2: Compare with the passing call
-Put a red dot on `result2 = schema.serialize([colander.null])` in the test, F5, and follow the same path with F11. Now the loop runs once
-with `subval = <colander.null>`. `callback` → `subnode.serialize(null)` → `SchemaNode.serialize` replaces null with
-`self.default` → `'abc'`.
+**Get there:**
+1. From the test you just Cmd+clicked into, click left of `result1 = schema.serialize([])` (red dot).
+   **Why:** it's the call that gives the wrong value.
+2. **Debug Current Test File**. It stops on that line.
+3. F11 (step into) → `SchemaNode.serialize`. Its docstring says *"If `appstruct` is `colander.null`, return the
+   serialized value of this node's `default`"*. Our `appstruct` is `[]`, not `null`, so that doesn't apply here.
+   F10 down to `cstruct = self.typ.serialize(self, appstruct)` and F11.
+4. You're in `Sequence.serialize`. The first lines are `if appstruct is null: return null`. F10 down to
+   `return self._impl(node, appstruct, callback, accept_scalar)` and F11.
+5. In `_impl`, F10 down to `for num, subval in enumerate(value):`.
 
-**What it tells you:** the default is only applied **per item**. With no items, nothing asks for the default.
-The decision belongs in `Sequence.serialize`, which you just stepped through. Its first lines already special-case `null`.
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What's being looped over? | VARIABLES → `value` | in VARIABLES | `[]` |
+| Does the loop body run? | F10 | stepping | it jumps straight past the loop, and **`callback` is never called** |
+| What's returned? | F10 to `return result`, VARIABLES → `result` | in VARIABLES | `[]` |
+
+**Answer:** with an empty list, the loop body never runs, so `callback` (which serializes each item) is never called.
+
+**Next question:** in the passing call, where exactly does `'abc'` come from? That's what the empty list is missing.
+
+**Say:** "With an empty list the loop never runs, so nothing asks for the default. Let me see where the default comes from in the call that works."
+
+### Pause 2: Where does `'abc'` come from in the passing call?
+**Where we are:** the empty list never reaches the item code.
+
+**Question:** in `serialize([colander.null])`, which line turns `null` into `'abc'`? Then I know what the empty list is skipping.
+
+**Get there:**
+1. In the test, click left of `result2 = schema.serialize([colander.null])` (red dot), and F5 to run to it.
+2. Follow the same path with F11 as in Pause 1, down into `_impl`.
+3. F10 into the loop and F11 into `callback(subnode, subval)`. `callback` is `subnode.serialize(subappstruct)`, defined
+   in `Sequence.serialize`. F11 again into `SchemaNode.serialize`.
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| What's being looped over? | VARIABLES → `value` | in VARIABLES | `[<colander.null>]` |
+| What item is it on? | VARIABLES → `subval` | in VARIABLES | `<colander.null>` |
+| Where does the default get applied? | stepping in `SchemaNode.serialize`: `if appstruct is null: appstruct = self.default` | the docstring I read in Pause 1 | F10 → `appstruct = 'abc'` |
+
+**Answer:** the default is only applied **per item**, when an item is `null`. With no items, nothing asks for it.
+
+**Next question (the fix):** where should "empty list" turn into "one null item"? In `Sequence.serialize`, which I
+stepped through in both calls. It already special-cases `null` in its first lines.
+
+**Say:** "The default only gets applied per item, when the item is null. An empty list has no items, so it never
+gets one. The fix belongs in `Sequence.serialize`, next to the existing null check."
 
 ### Fix (two lines, in `Sequence.serialize`, next to the existing null check)
 ```python
@@ -171,9 +262,17 @@ if appstruct == []:
 **Why it works:** an empty list becomes `[null]`, so it takes exactly the same path as `result2`, and the item's
 default is applied.
 
-**Prove it:** same breakpoint on `result1`, F11 down into `_impl`. Now VARIABLES shows `value = [<colander.null>]`,
-the loop runs once, and the test passes. **Say out loud:** this changes behavior for every empty sequence serialize, which is what this
-test asks for. Mention it to the interviewer as a side effect.
+**Prove it (same breakpoint):** restart at the `result1` red dot, then F11 down into `_impl`. Now VARIABLES shows
+`value = [<colander.null>]`, the loop runs once, and the test passes.
+
+**Say out loud:** this changes behavior for every empty sequence serialize, which is what this test asks for.
+Mention it to the interviewer as a side effect.
+
+### Bug 2 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | What happens to `[]`? | traceback `test_colander.py:4195` → `result1` line, F11 ×3 | `value = []`, the loop never runs | where does `'abc'` come from? |
+| 2 | Where does `'abc'` come from? | `result2` line, same F11 path | `SchemaNode.serialize` swaps null for `default`, per item | turn `[]` into `[null]` |
 
 ---
 
