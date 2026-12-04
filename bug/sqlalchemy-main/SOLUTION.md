@@ -24,8 +24,16 @@ pip install pytest typing_extensions greenlet
 python -m pytest test/base test/sql test/orm -q -p no:cacheprovider    # ~75s
 ```
 The test bootstrap loads `lib/` from the repo, and the traceback paths confirm it (`.../sqlalchemy-main/lib/sqlalchemy/...`).
-Debug with **Python: Debug Current Test File** on the failing test file. It runs the **whole file**, which is why
-breakpoints in shared code get a condition.
+**Debug one test at a time (do this once):**
+1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
+   It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["test"]`.
+2. Open a test file. A green ▶ appears next to every `def test_...`.
+3. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
+   stop only for it.
+4. ⚠️ Discovery of ~23,000 tests can take a minute or two. Wait for the ▶ icons, or watch the Testing panel's progress bar.
+   If it's too slow, set `"python.testing.pytestArgs"` to just the failing test's folder (e.g. `["test/orm/declarative"]`),
+   then refresh the Testing panel.
+
 
 ---
 
@@ -73,7 +81,7 @@ all go away, and one doesn't. I want to know **which** one is left, because that
 **Get there:**
 1. You're on line 250 from Step 2, the failing `eq_(len(clsregistry._registries), 0, ...)`. Click left of it (red dot).
    **Why here:** it's the moment the test checks, so cleanup has already happened.
-2. **Debug Current Test File**.
+2. **Right-click the ▶ next to `def test_class_cleanout` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -116,9 +124,10 @@ removed itself. It's also the only one without a parent. That's suspicious."
    ```
    The leftover is a `_ModuleMarker` with `parent = None`, so the second one is suspicious.
 4. Click left of `self.contents.pop(name, None)` in `_ModuleMarker._remove_item` (red dot) → Edit Breakpoint →
-   `self.parent is None`. **Why that condition:** it's the thing that's special about the leftover (Pause 1), and it
-   makes the breakpoint stop only for the root.
-5. Restart (Cmd+Shift+F5).
+   `self.parent is None`.
+   - **Why a condition here:** `_remove_item` runs for every one of the 6 markers, even within this one test.
+   - **Why that text:** it's the thing that's special about the leftover (Pause 1), so the breakpoint stops only for the root.
+5. Restart (Cmd+Shift+F5), which reruns the same single test.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -202,9 +211,11 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
    ```
    Reading it: **nothing looks at `unsigned`**. But first I check it with the debugger, to be sure this is really on the
    failing test's path.
-2. Click left of `if type_.zerofill:` (red dot) → Edit Breakpoint → `type_.unsigned`.
-   **Why that condition:** it's the flag the test passes as `unsigned=True`, and it makes the breakpoint stop only for the failing cases.
-3. Open `test/dialect/mysql/test_types.py` → **Debug Current Test File**.
+2. Click left of `if type_.zerofill:` (red dot) → right-click it → Edit Breakpoint → `type_.unsigned`.
+   - **Why a condition here:** `test_numeric` is parametrized, so the ▶ next to it runs dozens of type cases.
+   - **Why that text:** `unsigned` is the flag the test passes as `unsigned=True`, so the breakpoint stops only for the failing cases.
+   - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
+3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |

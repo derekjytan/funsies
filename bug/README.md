@@ -17,8 +17,9 @@ All fixes are applied in the source. At each fix site, a `# BUG` comment keeps t
 (commented out) and explains how it was found and why the fix works.
 
 > Reminder (see [root README](../README.md)): in the interview you open only the unzipped
-> project and follow its setup. There are no custom launch configs. Use **Python: Debug
-> Current Test File**, or `python -m pytest <node id> --pdb` as a fallback.
+> project and follow its setup. There are no custom launch configs. Run **Python: Configure Tests** once,
+> then **right-click the ▶ next to the failing test → Debug Test**, so only that one test runs.
+> Fallbacks: **Python: Debug Current Test File** (whole file) or `python -m pytest <node id> --pdb`.
 
 ---
 
@@ -52,6 +53,18 @@ produced it and read its **docstring** and the **docstring at the top of its fil
 words what the thing is (e.g. that's how you learn "AST = a tree of the Python code"). Then check the
 real object in VARIABLES. Say: "I don't know this yet, so I'll look at what produces it."
 
+### When Cmd+click doesn't jump
+Sometimes Cmd+click on a method does nothing, while it works on other names in the same file. That usually means
+the editor can't tell what type the object is. For example, colander's `exc.messages()`: `exc` comes from an untyped
+generator. That's not your setup, and it's not a dead end. In order of preference:
+1. **Step into it**: red dot on the line that calls it, restart, **F11**. The debugger opens the function for you.
+   Say: "Cmd+click can't work out the type, so I'll step in instead."
+2. **Check the type in VARIABLES** (e.g. `exc` is an `Invalid`), then Cmd+F `def messages`, a word that's on screen.
+3. **Ask the debugger**: in the DEBUG CONSOLE, `exc.messages` shows `<bound method Invalid.messages ...>`, and `help(exc.messages)` prints the docstring.
+
+If Cmd+click fails **everywhere**, that's different: pick the interpreter (Cmd+Shift+P → Python: Select Interpreter →
+`./venv`), and check that the Python extension (Pylance, or Cursor's Python extension) is installed and enabled.
+
 ---
 
 ## The flow
@@ -74,9 +87,13 @@ Every test you debug later must come from this list.
 The test is the spec: what it sets up, what it expects, and its docstring. Cmd+click the helpers it calls.
 
 ### Step 3: Pauses, until you reach the line that creates or decides the bad value
-The first breakpoint goes **inside the failing test** (or at the traceback's crash line), because
-Debug Current Test File runs the whole file. Use a conditional breakpoint (right-click → Edit Breakpoint)
-when a line runs for many tests or many loop iterations.
+Start every debug run with **right-click the ▶ next to the failing test → Debug Test**. Only that test runs,
+so a red dot in shared code (like `asdict` or `send`) stops only for the failing test. You don't need a
+condition just to filter out other tests.
+
+Use a **conditional breakpoint** (right-click the red dot → Edit Breakpoint) only when the line runs **many
+times inside this one test**, e.g. a loop or an output function like `write`. Say why: "this runs for every
+piece of output, so I only want the moment it writes `lambda `".
 
 **Every pause is a question.** Never set a breakpoint without saying what you want to find out and why.
 Each pause in every SOLUTION.md, and every pause an agent guides the user through, uses this exact shape:

@@ -19,8 +19,14 @@ which python                                             # must point into ./ven
 pip install -r requirements.txt && pip install -e .
 python -m pytest tests/test_requests.py -p no:cacheprovider
 ```
-Debug with **Python: Debug Current Test File**. It runs the whole file, so the first breakpoint goes inside the
-failing test. Fallback: `python -m pytest <node id> --pdb`.
+**Debug one test at a time (do this once):**
+1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
+   It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["tests"]`.
+2. Open a test file. A green ▶ appears next to every `def test_...`.
+3. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
+   stop only for it.
+Fallback: `python -m pytest <node id> --pdb`.
+
 
 ---
 
@@ -64,21 +70,19 @@ resending a file body."
 
 ---
 
-## Pause 1: Get the debugger into the failing test
+## Pause 1: Get the debugger to the send that matters
 **Where we are:** the second `send` hangs, and the body is a file object.
 
-**Question:** none yet. This pause is just setup, so the breakpoint inside `send` only stops for **this** test.
-`send` is used by every test in the file.
+**Question:** none yet. This pause is just setup: put a red dot where the request is handed to the network.
 
 **Get there:**
-1. You're on `tests/test_requests.py:177` from Step 2. Click left of it (red dot).
-2. Cmd+Shift+D → **Python: Debug Current Test File** → ▶. It stops on line 177.
-3. Go back to the terminal and Cmd+click **`requests/sessions.py:597`** in the same traceback. It opens on
+1. In the terminal, Cmd+click **`requests/sessions.py:597`** in the traceback. It opens on
    `r = adapter.send(request, **kwargs)`. Click left of it (red dot). **Why:** it's the last requests line before
    the network.
-4. F5.
+2. In `tests/test_requests.py`, **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_SEEKABLE` →
+   Debug Test**. `send` is used by every test, but only this one runs, so the red dot stops only for it.
 
-**Say:** "I break in the test first, so the shared `send` breakpoint doesn't stop for other tests."
+**Say:** "I'm debugging just this test, so the breakpoint in the shared `send` only stops for the failing case."
 
 ## Pause 2: What's in the request on the first send?
 **Where we are:** stopped at `sessions.py:597`, inside the failing test.
@@ -213,7 +217,7 @@ Remove the breakpoints, then F5.
 185  data.read(len("hello"))
 190  assert r.json()['data'] == ' world'
 ```
-Put a red dot on its `requests.post` line (186), and keep the red dot at `sessions.py:597`. Debug.
+Keep the red dot at `sessions.py:597`, and **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_PARTIAL_SEEKABLE` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -252,14 +256,14 @@ run the file: both 307 tests pass and nothing else fails.
 ## Summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
-| 1 | (setup) | traceback `test_requests.py:177`, then `sessions.py:597` | — | — |
+| 1 | (setup) | traceback `sessions.py:597`, then Debug Test on SEEKABLE | — | — |
 | 2 | What's in the first send? | stopped at 597 | body = BytesIO, Content-Length 4 | how is a file measured? |
 | 3 | How are file bodies handled? | Cmd+Shift+F `Content-Length` → Cmd+click `super_len` | `tell`/`seek`, and it puts the position back | where is the position after sending? |
 | 4 | Position after sending? | WATCH `tell()`, F10 | 0 → 4 | what does the resend send? |
 | 5 | What does the second send send? | F5 | same file at position 4, reads `b''` | who passed it on? |
 | 6 | Who passed it on? | Call Stack `resolve_redirects` → read up → Cmd+click `copy` | `copy` reuses the file, never rewinds | does a rewind fix it? |
 | 7 | Does `seek(0)` fix it? | console | SEEKABLE passes, PARTIAL fails | why not PARTIAL? |
-| 8 | What position does PARTIAL need? | PARTIAL traceback line, same 597 dot | 5, the position when prepared | record it, seek back |
+| 8 | What position does PARTIAL need? | Debug Test on PARTIAL, same 597 dot | 5, the position when prepared | record it, seek back |
 
 ## Spoken summary
 "Both tests time out on the second POST after a 307. At the first send, the body was a BytesIO with Content-Length 4.

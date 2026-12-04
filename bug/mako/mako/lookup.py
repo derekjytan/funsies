@@ -263,8 +263,9 @@ class TemplateLookup(TemplateCollection):
                 # how i found it: traceback ends in IsADirectoryError on open(), and the
                 # path is test/templates/subdir, which is a folder. cmd+clicked the
                 # lookup.py line in the traceback (the return self._load(...) below)
-                # and put the breakpoint on the if right above it, condition
-                # uri == '/subdir'. in the debug console os.path.exists(srcfile) was
+                # and put the breakpoint on the if right above it, then right-clicked
+                # the test's play button -> debug test. in the debug console
+                # os.path.exists(srcfile) was
                 # True and so was os.path.isdir(srcfile), and F10 went straight into
                 # _load. so this if is where we decide a folder counts as a template.
                 #

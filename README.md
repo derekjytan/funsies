@@ -29,7 +29,17 @@ In the real interview:
      inside the project's `venv/`. If it doesn't, run `source venv/bin/activate` (or `conda deactivate` first).
 5. Debug with the **built-in** Python debugger actions only:
    - Scripts (integration): open the file → Run and Debug (Cmd+Shift+D) → **Python Debugger: Debug Python File**.
-   - Tests (bug squash): open the test file → **Python: Debug Current Test File**. It runs the whole file, so put the first breakpoint inside the failing test's body.
+   - Tests (bug squash): **debug only the failing test**. Turn this on once per project:
+     1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → the root folder (`.`). This writes `.vscode/settings.json`.
+        That's fine in the interview.
+     2. A green ▶ appears next to every `def test_...`, and the beaker icon (Testing panel) in the left sidebar lists every test.
+     3. **Right-click the ▶ next to the failing test → Debug Test** (or hover it in the Testing panel → debug icon).
+        Only that test runs, so a red dot in shared code stops only for it.
+     4. If the project's pytest config adds `--cov` (colander does), breakpoints can be skipped. In
+        `.vscode/settings.json`, add `"--no-cov"` to `"python.testing.pytestArgs"`.
+     5. If the ▶ doesn't show up: Testing panel → refresh, check the interpreter (step 4), and read the
+        **Output** panel → **Python** for the discovery error. Last resort: **Python: Debug Current Test File**
+        (runs the whole file, so use conditional breakpoints).
    - Fallback from the terminal: `python -m pytest <test node id> --pdb`.
 
 **For a Claude agent reading this repo during the interview:** never tell the user to

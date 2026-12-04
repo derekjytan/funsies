@@ -17,8 +17,17 @@ python3 -m venv venv && source venv/bin/activate
 pip install -r bugsquash-requirements.txt      # includes "-e ." (installs mako from this folder)
 which python                                   # must point into ./venv
 ```
-Cmd+Shift+P → **Python: Select Interpreter** → `./venv`. Debug with **Python: Debug Current Test File**
-(Cmd+Shift+D, pick it in the dropdown, ▶). It runs the **whole test file**, which is why breakpoints often get a condition.
+Cmd+Shift+P → **Python: Select Interpreter** → `./venv`.
+
+**Debug one test at a time (do this once):**
+1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
+   It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["test"]`.
+2. Open a test file. A green ▶ appears next to every `def test_...`.
+3. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
+   stop only for it.
+
+Conditional breakpoints below are only used where a line runs **many times inside the one test** (a loop, or an
+output function like `write`).
 
 ---
 
@@ -87,10 +96,8 @@ found the decision. Everything after it (`_load`, `open`) just does what it's to
 1. Cmd+click `mako/lookup.py:269` in the terminal. It opens on `return self._load(srcfile, uri)`.
 2. Look at the line **just above it**: `if os.path.exists(srcfile):`. That `if` is what let us reach the `return`, so
    it's the decision. Click left of the `if` line number (a red dot appears).
-3. Right-click the red dot → **Edit Breakpoint** → type `uri == '/subdir'`.
-   - Why a condition: every lookup test in the file goes through this line.
-   - Why that text: `'/subdir'` is the uri the test passes on line 42.
-4. Open `test/test_lookup.py` → **Debug Current Test File**.
+3. In `test/test_lookup.py`, **right-click the ▶ next to `def test_directory_lookup` → Debug Test**. No condition
+   is needed, because only this test runs and it calls `get_template` once.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -116,8 +123,7 @@ searching the second directory?
 
 **Get there:**
 1. Cmd+click the test's line in its traceback, and read it. It asks for `/foo.html`.
-2. Right-click the same red dot → Edit Breakpoint → change the condition to `uri == '/foo.html'`.
-3. **Debug Current Test File**.
+2. Keep the same red dot. **Right-click the ▶ next to `def test_multi_directory_lookup_with_conflicting_names` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -153,7 +159,7 @@ That second pause is the proof that the loop now reaches the second folder. Then
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
 | 1 | Why was a folder loaded? | traceback `lookup.py:269` → the `if` right above | `exists()` is True for folders | same in the other test? |
-| 2 | Does it block the second folder? | same red dot, new condition | crashes in `subdir`, never pauses for `othersubdir` | what's False for folders? → `isfile` |
+| 2 | Does it block the second folder? | same red dot, Debug Test on this test | crashes in `subdir`, never pauses for `othersubdir` | what's False for folders? → `isfile` |
 
 ---
 
@@ -194,10 +200,8 @@ I go looking for who wrote it.
 **Get there:**
 1. Cmd+click `mako/template.py:711` in the terminal. It opens on `code = compile(source, cid, 'exec')`.
 2. Click left of that line (red dot).
-3. Right-click → Edit Breakpoint → `'## comment' in text`.
-   - Why a condition: every template in the file gets compiled here.
-   - Why that text: `text` is this function's parameter, and the traceback showed it contains `## comment`.
-4. Open `test/test_template.py` → **Debug Current Test File**.
+3. In `test/test_template.py`, **right-click the ▶ next to `def test_commented_blank_control_1` → Debug Test**.
+   No condition is needed: this test compiles just one template.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -234,8 +238,9 @@ writer, and the decision about `pass` will be right there.
 4. Inside it, `printer = PythonPrinter(buf)`. Cmd+click `PythonPrinter`, which opens `pygen.py`: *"utilities for
    generating and formatting literal Python code."*
 5. One of its methods is `def writeline(self, line)`: *"print a line of python."* **Every generated line goes through it.**
-6. Click left of the **first line inside `writeline`** (red dot) → Edit Breakpoint → `line == 'if True:'`.
-   **Why that text:** it's copied from the `print(source)` output.
+6. Click left of the **first line inside `writeline`** (red dot) → right-click it → Edit Breakpoint → `line == 'if True:'`.
+   - **Why a condition here:** `writeline` runs for *every* generated line, even within this one test.
+   - **Why that text:** it's copied from the `print(source)` output.
 7. Remove the Pause 1 red dot and restart (Cmd+Shift+F5).
 
 **Look:**
@@ -303,7 +308,7 @@ ControlLines, because a Comment has no `.keyword`. So an `if True:` containing o
 ### Bug 2 summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
-| 1 | What Python was generated? | traceback `template.py:711`, condition on `text` | `if True:` with an empty body | who writes these lines? |
+| 1 | What Python was generated? | traceback `template.py:711`, Debug Test | `if True:` with an empty body | who writes these lines? |
 | 2 | Who wrote `if True:`? | Cmd+click `_compile` → `compile` → `PythonPrinter` → `writeline`, conditional bp | Call Stack: `visitControlLine`, with the `pass` check right after | why no `pass`? |
 | 3 | Why no `pass`? | red dot on the `if` in that frame | `children` = [Comment, ControlLine], "all ControlLine" is False | allow Comment |
 
@@ -360,9 +365,10 @@ Checking the middle means I only have to dig into one half.
 
 **Get there:**
 1. Cmd+click `test/test_ast.py:367` in the terminal. Click left of `eq_(code, newcode)` (red dot).
-2. Right-click → Edit Breakpoint → `"lambda" in code`. **Why:** copied from the `if` right above the line. This
-   loop runs for many expressions, and only the lambda ones are compared.
-3. **Debug Current Test File** on `test/test_ast.py`.
+2. Right-click the red dot → Edit Breakpoint → `"lambda" in code`.
+   - **Why a condition here:** this test loops over many expressions, and only the lambda ones are compared.
+   - **Why that text:** copied from the `if` right above the line.
+3. In `test/test_ast.py`, **right-click the ▶ next to `def test_expr_generate` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -387,9 +393,10 @@ Checking the middle means I only have to dig into one half.
    its `value()` is `return ''.join(self.generator.result)`. So the output is the joined `result` list.
 2. Cmd+click `SourceGenerator`. Its docstring: *"transform a well formed syntax tree into python sourcecode"*. Just below
    is `def write(self, x)`, which ends with `self.result.append(x)`. **Every piece of output goes through `write`.**
-3. Click left of the **first line inside `write`** (red dot) → Edit Breakpoint → `x == 'lambda '`.
-   **Why that text:** it's what appears in the output just before the missing names.
-4. Remove the test's red dot, stop (Shift+F5), and debug again.
+3. Click left of the **first line inside `write`** (red dot) → right-click it → Edit Breakpoint → `x == 'lambda '`.
+   - **Why a condition here:** `write` runs for every piece of output.
+   - **Why that text:** it's what appears in the output just before the missing names.
+4. Remove the test's red dot, stop (Shift+F5), and Debug Test again on `test_expr_generate`.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |

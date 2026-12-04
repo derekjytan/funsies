@@ -17,8 +17,18 @@ python -m pytest tests --no-cov    # the README says bare `pytest`; use python -
 ```
 The README says to expect "502 passing tests and 4 failures".
 
-Cmd+Shift+P → **Python: Select Interpreter** → `./venv`. Debug with **Python: Debug Current Test File** on
-`tests/test_colander.py`. It runs the **whole file**, which is why some breakpoints get a condition.
+Cmd+Shift+P → **Python: Select Interpreter** → `./venv`.
+
+**Debug one test at a time (do this once):**
+1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
+   It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["tests"]`.
+2. Open a test file. A green ▶ appears next to every `def test_...`.
+3. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
+   stop only for it.
+4. ⚠️ **Colander only:** `setup.cfg` has `addopts = ... --cov ...`, and coverage can make the debugger skip red dots.
+   Open `.vscode/settings.json` and add `"--no-cov"`: `"python.testing.pytestArgs": ["tests", "--no-cov"]`.
+   (It's the same reason the README says `pytest tests --no-cov`.)
+
 Fallback: `python -m pytest <node id> --no-cov --pdb`.
 
 ---
@@ -89,19 +99,32 @@ exception already had? That tells me whether to fix `asdict` or look further bac
 2. Look two lines up: `msgs = interpolate(msgs)`. Cmd+click `interpolate`. It uses `yield`, so it returns a
    **generator**, and on the `join` line VARIABLES would only show `<generator object>`.
 3. So click left of **`msgs = interpolate(msgs)`** instead (red dot). There `msgs` is still a plain list.
-4. Right-click the red dot → **Edit Breakpoint** → `not all(isinstance(m, str) for m in msgs)`.
-   - Why a condition: other tests in the file go through `asdict` too.
-   - Why that text: it's the error message turned into a check: "not every item is a str".
-5. Open `tests/test_colander.py` → **Debug Current Test File**.
+4. In `tests/test_colander.py`, **right-click the ▶ next to `def test_validator_returns_none` → Debug Test**.
+   No condition is needed: other tests use `asdict` too, but only this one runs.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
-| Which test are we in? | CALL STACK | always look here first | `asdict __init__.py` ← `test_validator_returns_none test_colander.py` (if it's one of the nested tests, F5, or follow that one: it's the same bug) |
+| Which test are we in? | CALL STACK | always look here first | `asdict __init__.py` ← `test_validator_returns_none test_colander.py` |
 | What's the list? | VARIABLES → `msgs` | in VARIABLES | `['validator1', None, 'validator3', None]` |
 | Where was `msgs` filled? | read up a few lines in this function | it's on screen | `exc.msg and msgs.extend(exc.messages())` |
-| What does `messages()` do? | Cmd+click `messages`, read the docstring | I don't know it yet | *"If the `msg` attribute is iterable, it is returned. … If the value is `None`, an empty list is returned."* |
+| What does `messages()` do? | step into it with F11 (see the box below), read the docstring | I don't know it yet | *"If the `msg` attribute is iterable, it is returned. … If the value is `None`, an empty list is returned."* |
 | What's the exception's own msg? | VARIABLES → expand `exc` → `msg` | in VARIABLES | `['validator1', None, 'validator3', None]` |
+
+> ⚠️ **Cmd+click on `messages` does nothing here, and that's expected.** (Cmd+click on `interpolate` works.)
+> `exc` comes from `for exc in path:`, and `path` comes from `self.paths()`, a recursive generator with no type hints.
+> So the editor can't tell that `exc` is an `Invalid`, and it doesn't know which `messages` to open.
+> **Let the debugger take you there instead:**
+> 1. Click left of `exc.msg and msgs.extend(exc.messages())` (red dot), and restart (Cmd+Shift+F5).
+> 2. When it stops on that line, press **F11**. The debugger opens `Invalid.messages` and highlights its first line.
+>    Read the docstring right above it. Then Shift+F11 to go back.
+> 3. Remove that red dot, so the next restart doesn't stop there again.
+>
+> **Say:** "Cmd+click can't work out the type of `exc` here, so I'll step into the call instead."
+>
+> Other options if you'd rather not restart:
+> - VARIABLES shows `exc` is an `Invalid`. Now you know the class, so Cmd+F `def messages`, a word that's on screen.
+> - In the DEBUG CONSOLE, `exc.messages` prints `<bound method Invalid.messages ...>`, and `help(exc.messages)` prints the docstring.
 
 **Answer:** the exception's `msg` is **already** the bad list. `messages()` hands a list back unchanged, so
 `asdict` is only **passing along** a bad message. It didn't create it.
@@ -133,7 +156,8 @@ anymore (it already returned), so I go back to the test and follow where `exc` c
        exc = Invalid(node, [exc.msg for exc in excs])
    ```
    **That line builds the exception**, so it gets the red dot.
-3. Click left of `exc = Invalid(node, [exc.msg for exc in excs])` (red dot). Restart (Cmd+Shift+F5).
+3. Click left of `exc = Invalid(node, [exc.msg for exc in excs])` (red dot). Restart (Cmd+Shift+F5), which reruns
+   the same single test.
    It stops here before `asdict` ever runs.
 
 **Look:**
@@ -160,12 +184,12 @@ of those into one flat list. With nested `All`s, each inner `All` has already fl
 any depth.
 
 **Prove it (same breakpoint):** restart, and at the same red dot, F10. Now VARIABLES shows `exc.msg` as
-`['validator1', 'validator3']`. The conditional breakpoint in `asdict` no longer stops, and all 3 `TestInvalid` tests pass.
+`['validator1', 'validator3']`. F5: the `asdict` line no longer crashes. Then all 3 `TestInvalid` tests pass.
 
 ### Bug 1 summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
-| 1 | Does `asdict` make the bad list, or get handed it? | traceback `__init__.py:221` → one line up (generator), condition from the error | `exc.msg` already has the Nones | who built the exception? |
+| 1 | Does `asdict` make the bad list, or get handed it? | traceback `__init__.py:221` → one line up (generator), Debug Test | `exc.msg` already has the Nones | who built the exception? |
 | 2 | Who built it? | Call Stack test frame → Cmd+click `All` → `__call__` | `[exc.msg for exc in excs]` keeps None and lists | use `messages()` |
 
 ---
@@ -205,7 +229,7 @@ should match. So I'll follow both calls and see where their paths split."
 **Get there:**
 1. From the test you just Cmd+clicked into, click left of `result1 = schema.serialize([])` (red dot).
    **Why:** it's the call that gives the wrong value.
-2. **Debug Current Test File**. It stops on that line.
+2. **Right-click the ▶ next to `def test_sequence_schema_default` → Debug Test**. It stops on that line.
 3. F11 (step into) → `SchemaNode.serialize`. Its docstring says *"If `appstruct` is `colander.null`, return the
    serialized value of this node's `default`"*. Our `appstruct` is `[]`, not `null`, so that doesn't apply here.
    F10 down to `cstruct = self.typ.serialize(self, appstruct)` and F11.
