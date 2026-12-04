@@ -175,13 +175,63 @@ the Nones and flattens the lists.
 
 **Say:** "This is where the list is created. It takes raw `.msg`. Using `messages()` drops the None and unpacks the lists."
 
-### Fix (one line)
+### The bug, explained
+**In one sentence:** `All` builds its combined error message from each child's **raw** `.msg`, so a `None`
+("no message") and an inner `All`'s **list** both end up inside the message. Later, `asdict()` tries to join that
+message into one string and crashes.
+
+**Connecting the pieces:**
+1. **Symptom:** `separator.join(msgs)` crashed with *"expected str instance, NoneType found"*. `join` only accepts strings.
+2. **Pause 1:** `msgs` was `['validator1', None, 'validator3', None]`, and the exception's own `.msg` was the same list.
+   `asdict` gets it via `messages()`, which returns a list as-is. So `asdict` **didn't create** the None, it was handed it.
+3. **Pause 2:** that exception is built in `All.__call__` by `Invalid(node, [exc.msg for exc in excs])`. The four child
+   exceptions had `msg` = `'validator1'`, `None`, `'validator3'`, `None`. The line copies those four values straight
+   into a list, **None included**.
+4. So the None goes `validator2 raises Invalid(node, None)` → `All` copies `.msg` → `asdict` → `join` → crash.
+
+**Why this line is wrong:** `.msg` is the raw value someone passed in, and it can be three different things:
+| child's `.msg` | what `[exc.msg ...]` puts in the list | what it should contribute |
+|---|---|---|
+| `'validator1'` (a string) | `'validator1'` | `'validator1'` |
+| `None` (no message) | `None` ❌ | nothing |
+| `['msg1', None]` (an inner `All`'s list) | `['msg1', None]` as **one item** ❌ | its strings, `'msg1'` |
+
+The class already has a method that handles all three: `messages()`. Its docstring (read in Pause 1) says a list is
+returned as-is, `None` becomes `[]`, and anything else becomes a one-item list. This line just doesn't use it.
+
+**Say:** "The crash is in `asdict`, but the bad value comes from `All`. It builds its message from raw `.msg`, which
+can be `None` or an inner `All`'s list. So the Nones and nested lists get copied into the message, and `join` can't
+handle them. `messages()` already normalises `.msg` into a list of strings, so `All` should use that."
+
+### The fix, explained
 ```python
+# before:
+exc = Invalid(node, [exc.msg for exc in excs])
+# after:
 exc = Invalid(node, [m for e in excs for m in e.messages()])
 ```
-**Why it works:** `messages()` returns `[]` for None and the list itself for a list. The nested loop puts all
-of those into one flat list. With nested `All`s, each inner `All` has already flattened its own msg, so it works at
-any depth.
+**What each part does:** read it left to right as two nested loops.
+- `for e in excs`: go through each child exception (same as before).
+- `for m in e.messages()`: instead of taking `e.msg` as one item, ask for the child's **list of messages**:
+  - `'validator1'` → `['validator1']`
+  - `None` → `[]`
+  - `['msg1']` → `['msg1']`
+- `m`: put each individual message into the result, so the lists get **flattened** into one list.
+- I renamed the loop variable from `exc` to `e`, so it doesn't clash with the `exc =` being assigned on the same line.
+
+**Before vs after** (real values for all 3 failing tests):
+| test | `.msg` built by `All`, before | after | `asdict()` after |
+|---|---|---|---|
+| `test_validator_returns_none` | `['validator1', None, 'validator3', None]` | `['validator1', 'validator3']` | `{'node1': 'validator1; validator3'}` ✅ |
+| `test_nested_all_validator_one_layer` | `[['validator1', None]]` | `['validator1']` | `{'node1': 'validator1'}` ✅ |
+| `test_nested_all_validator_deeply_nested` | `[[[['msg1', None], 'msg2'], None], 'msg3']` | `['msg1', 'msg2', 'msg3']` | `{'node1': 'msg1; msg2; msg3'}` ✅ |
+
+**Why this fixes every failing test, at any depth:** the innermost `All` runs first, and with the fix its msg is
+already a flat list of strings (`['msg1']`). The next `All` up calls `messages()` on it, which returns that clean list,
+and flattens it again. Each level hands up a clean list, so the outer one is clean no matter how deep the nesting is.
+
+**What it doesn't change:** a child with a normal string message still contributes exactly that string. `All` still
+raises when any child fails. Only Nones are dropped and lists are flattened.
 
 **Prove it (same breakpoint):** restart, and at the same red dot, F10. Now VARIABLES shows `exc.msg` as
 `['validator1', 'validator3']`. F5: the `asdict` line no longer crashes. Then all 3 `TestInvalid` tests pass.
@@ -276,21 +326,56 @@ stepped through in both calls. It already special-cases `null` in its first line
 **Say:** "The default only gets applied per item, when the item is null. An empty list has no items, so it never
 gets one. The fix belongs in `Sequence.serialize`, next to the existing null check."
 
-### Fix (two lines, in `Sequence.serialize`, next to the existing null check)
+### The bug, explained
+**In one sentence:** the item's default is only applied **to each item** in the list, so an empty list (no items)
+never asks for the default. It comes back as `[]` instead of `['abc']`.
+
+**Connecting the pieces:**
+1. **Symptom:** `serialize([])` gave `[]`, and `serialize([colander.null])` gave `['abc']`. The test says these should match.
+2. **Pause 1, the failing call:** `[]` goes `SchemaNode.serialize` → `Sequence.serialize` → `_impl`. In `_impl`,
+   `for num, subval in enumerate(value)` runs **zero times** because `value = []`. So `callback` is never called, and `result` stays `[]`.
+3. **Pause 2, the passing call:** `[null]` takes the same path, but the loop runs once. `callback` calls
+   `subnode.serialize(null)`, and `SchemaNode.serialize` does `if appstruct is null: appstruct = self.default` → `'abc'`.
+4. So the default lives in the **per-item** code, and `[]` has no items to reach it.
+
+**Why this is the problem:** no single line is "wrong". A **case is missing**. `Sequence.serialize` already has a
+special case for `null` (`if appstruct is null: return null`), but nothing for an empty list. The test's message
+states the rule it wants: *"Empty lists should apply defaults just like lists with null values"*, i.e. treat `[]` as `[null]`.
+
+**Say:** "Defaults are applied per item, when an item is null. An empty list has no items, so the default is never
+applied. The test wants an empty list to behave like a list with one null item, so I'll turn `[]` into `[null]` at
+the start of `Sequence.serialize`, next to the existing null check."
+
+### The fix, explained
 ```python
-if appstruct is null:
+if appstruct is null:        # already there
     return null
-if appstruct == []:
-    appstruct = [null]
+if appstruct == []:          # new
+    appstruct = [null]       # new
 ```
-**Why it works:** an empty list becomes `[null]`, so it takes exactly the same path as `result2`, and the item's
-default is applied.
+**What each part does:**
+- `if appstruct == []:` catches exactly the empty list. It doesn't touch `null` (handled just above) or non-empty lists.
+- `appstruct = [null]` replaces it with a list holding one `null` item. That's the **same input as the passing call**,
+  so from here on it follows the path that already works: `_impl` loops once, `callback` → `SchemaNode.serialize(null)`
+  → `'abc'`.
+- **Why here and not in `_impl` or `SchemaNode.serialize`:** `Sequence.serialize` is the first place that knows this is
+  a sequence, and it already handles the other special input (`null`). Putting it here changes only serialize, and
+  reuses the existing default logic instead of copying it.
+
+**Before vs after** (real values):
+| call | before | after |
+|---|---|---|
+| `serialize([])` (item default `'abc'`) | `[]` ❌ | `['abc']` ✅ |
+| `serialize([colander.null])` | `['abc']` | `['abc']` (unchanged) |
+| `serialize(['x'])` | `['x']` | `['x']` (unchanged) |
+
+**Side effect, say it out loud:** for a sequence whose item has **no** default, `serialize([])` now returns
+`[<colander.null>]` instead of `[]` (checked). The full suite still passes (506), and it's what this test's rule
+asks for, but I'd mention it: "This changes the output for empty lists everywhere, not just when there's a default.
+If that's not wanted, the check could be limited to items that have a default."
 
 **Prove it (same breakpoint):** restart at the `result1` red dot, then F11 down into `_impl`. Now VARIABLES shows
 `value = [<colander.null>]`, the loop runs once, and the test passes.
-
-**Say out loud:** this changes behavior for every empty sequence serialize, which is what this test asks for.
-Mention it to the interviewer as a side effect.
 
 ### Bug 2 summary
 | Pause | Question | How you got there | Answer | Next question |

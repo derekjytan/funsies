@@ -127,7 +127,31 @@ Techniques:
   change or **not** change.
 - Step Out (Shift+F11) and look for `(return)` values in VARIABLES.
 
-### Step 4: Fix
+### Step 4a: State the bug out loud, before touching code
+When the last pause shows the decision line, **stop and explain it** before writing the fix. Every SOLUTION.md has
+this section for every bug, and an agent must walk the user through it:
+
+```
+### The bug, explained
+**In one sentence:** what's wrong, in plain words.
+**Connecting the pieces:** a numbered chain from the symptom to this line. Each step is one thing
+  a pause showed (with the real value), and why that led to the next step.
+**Why this line is wrong:** what the line does now vs what it should do. Use the real values,
+  e.g. "`.msg` is `None` for validator2, and the list keeps it as-is".
+**Say:** the 2-3 sentence version for the interviewer.
+```
+
+### Step 4b: Explain the fix, not just show it
+```
+### The fix, explained
+the code (with the old line next to it)
+**What each part does:** go through the new line piece by piece.
+**Before vs after:** a table with the real values for every failing test.
+**Why this fixes every failing test** (not just the one you debugged).
+**What it doesn't change / side effects:** say this out loud.
+```
+
+### Step 4c: Fix
 1. Try the fix in the Debug Console first.
 2. Make the smallest edit, ideally one line at the creating line, reusing something you already stepped through. No refactors.
 3. **Prove it with the same breakpoint**: run again and see the new path taken. Then rerun the test, then the whole suite.

@@ -145,18 +145,73 @@ whenever it's empty.
 
 **Say:** "This is the decision line. The `parent is not None` check should only guard the call to the parent, not the discard."
 
-### Fix (split the condition)
+### The bug, explained
+**In one sentence:** when a module marker becomes empty it's supposed to remove itself from `_registries` and tell its
+parent. But both steps sit behind one `if` that also requires a parent, so the **root** marker (which has no parent)
+never removes itself.
+
+**Connecting the pieces:**
+1. **Symptom:** `assert 1 == 0`. After the class is deleted and garbage collected, one tracking object is still in `_registries`.
+2. **Step 2:** adding one class (`foo.bar.Foo`) creates **6** markers:
+   - 2 `_MultipleClassMarker`s for `Foo`
+   - `_ModuleMarker`s for `foo` and `bar`
+   - the root `_ModuleMarker` `'_sa_module_registry'`
+
+   When the class goes away, they should all go.
+3. **Pause 1:** the leftover is the **root** `_ModuleMarker`: `name = '_sa_module_registry'`, `contents = {}` (empty), and
+   `parent = None`. Everything under it was cleaned up, so the cleanup ran, but it stopped one step short at the top.
+4. **Pause 2:** Find All References on `_registries` shows two `discard`s.
+   - `_MultipleClassMarker` discards whenever it's empty.
+   - `_ModuleMarker` only discards inside `if not self.contents and self.parent is not None:`.
+
+   With the conditional breakpoint `self.parent is None`: `contents` became `{}`, the `if` was `False`, and the discard was skipped.
+
+**Why this line is wrong:** the `if` mixes two separate questions into one:
+| question | needed for |
+|---|---|
+| "am I empty?" | removing myself from `_registries` |
+| "do I have a parent?" | telling the parent to remove me |
+
+Every marker except the root has a parent, so they all clean up correctly. The root is the one case where "empty" is
+true and "has a parent" is false, and the combined `if` skips **both** steps, including the discard it should still do.
+
+**Say:** "Cleanup goes bottom-up: each empty marker removes itself and tells its parent. The root has no parent, and the
+`if` requires one before it does anything, so the root never removes itself. The parent check should only guard the
+call to the parent."
+
+### The fix, explained
 ```python
-def _remove_item(self, name: str) -> None:
-    self.contents.pop(name, None)
-    if not self.contents:
-        if self.parent is not None:
-            self.parent._remove_item(self.name)
-        _registries.discard(self)
+# before
+self.contents.pop(name, None)
+if not self.contents and self.parent is not None:
+    self.parent._remove_item(self.name)
+    _registries.discard(self)
+# after
+self.contents.pop(name, None)
+if not self.contents:                          # am I empty?
+    if self.parent is not None:                # do I have a parent?
+        self.parent._remove_item(self.name)    #   then tell it
+    _registries.discard(self)                  # either way, remove myself
 ```
-**Why it works:** every empty marker now discards itself, and only markers with a parent tell the parent. The root
-(`parent = None`) is removed when it becomes empty, so the count reaches 0. `test_dupe_classes_cleanout` fails the same
-way (the root is left after each loop), so it's fixed too. Verified: `test_clsregistry.py` → **21 passed**.
+**What each part does:**
+- `if not self.contents:` is the one condition both steps need: only clean up once empty.
+- `if self.parent is not None:` now guards **only** the parent call. That's the only step that needs a parent, because
+  you can't call `_remove_item` on `None`.
+- `_registries.discard(self)` moves out of the parent check, so it runs for every empty marker, the root included.
+  It matches `_MultipleClassMarker._remove_item`, which already discards whenever it's empty.
+
+**Before vs after:**
+| marker | before | after |
+|---|---|---|
+| `foo`, `bar` (have parents) | discarded, parent told | same |
+| root `_sa_module_registry` (`parent = None`) | **left in `_registries`** ❌ | discarded ✅ |
+| `len(_registries)` after gc | `1` | `0` |
+
+**Why this fixes both tests:** `test_dupe_classes_cleanout` fails the same way: the root is left behind after each
+loop. Verified: `test_clsregistry.py` → **21 passed**.
+
+**What it doesn't change:** markers with a parent behave exactly as before (same two steps, same order of effect).
+Non-empty markers still do nothing.
 
 **Prove it (same breakpoint):** F10 past the `if`, and `_registries.discard(self)` now runs. Then at the test's line 250,
 `len(clsregistry._registries)` is `0`.
@@ -233,15 +288,55 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
 **Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
 unsigned. That's the bug."
 
-### Fix
+### The bug, explained
+**In one sentence:** `_extend_numeric`, the function that adds MySQL's numeric modifiers to the type's DDL, only
+checks `zerofill`, so `unsigned=True` is silently ignored, and `UNSIGNED` never appears.
+
+**Connecting the pieces:**
+1. **Symptom:** 21 failures, all with `UNSIGNED` in the name, e.g. `'BIGINT(4)' != 'BIGINT(4) UNSIGNED'`. The
+   ZEROFILL cases still get `ZEROFILL`, so the modifier code runs. It just skips one modifier.
+2. **Step 2:** the test builds a type like `mysql.BIGINT(4, unsigned=True)` and compiles it to a string.
+3. **Pause 1:** searching for `" ZEROFILL"` finds `_extend_numeric`. With the conditional breakpoint `type_.unsigned`:
+   - the Call Stack shows `visit_BIGINT` ← … ← `assert_compile` ← `test_numeric`, so it's on the failing path.
+   - VARIABLES shows `type_.unsigned = True` and `spec = 'BIGINT(4)'`.
+   - The function returns `spec` unchanged.
+
+**Why this is the problem:** a **missing check**. The flag is stored on the type correctly (`type_.unsigned = True`),
+and this is the function every numeric `visit_<TYPE>` calls to add modifiers, but it only has an `if` for one of them:
+| type | flags | expected | got |
+|---|---|---|---|
+| `BIGINT(4, unsigned=True)` | unsigned | `BIGINT(4) UNSIGNED` | `BIGINT(4)` ❌ |
+| `BIGINT(4, zerofill=True)` | zerofill | `BIGINT(4) ZEROFILL` | `BIGINT(4) ZEROFILL` ✅ |
+| `BIGINT(4, unsigned=True, zerofill=True)` | both | `BIGINT(4) UNSIGNED ZEROFILL` | `BIGINT(4) ZEROFILL` ❌ |
+
+**Say:** "The `unsigned` flag is set on the type, and this is the one function that appends MySQL's numeric modifiers.
+It handles ZEROFILL and never checks UNSIGNED, so the word is just never written. I'll add the same kind of check
+for UNSIGNED."
+
+### The fix, explained
 ```python
-if type_.unsigned:
-    spec += " UNSIGNED"
+if type_.unsigned:           # new
+    spec += " UNSIGNED"      # new
 if type_.zerofill:
     spec += " ZEROFILL"
 ```
-**Why it works:** UNSIGNED is appended the same way ZEROFILL is, and before it, because the expected strings are
-`... UNSIGNED ZEROFILL`. Verified: `test_clsregistry.py` + `mysql/test_types.py` gives **143 passed**.
+**What each part does:**
+- `if type_.unsigned:` reads the flag that VARIABLES showed is `True`.
+- `spec += " UNSIGNED"` appends the word with a leading space, the same way ZEROFILL is appended.
+- **Why before ZEROFILL:** the expected strings are `... UNSIGNED ZEROFILL`, and that's the order MySQL writes them in.
+
+**Before vs after** (real compiled output):
+| type | before | after |
+|---|---|---|
+| `BIGINT(4, unsigned=True)` | `BIGINT(4)` | `BIGINT(4) UNSIGNED` ✅ |
+| `BIGINT(4, unsigned=True, zerofill=True)` | `BIGINT(4) ZEROFILL` | `BIGINT(4) UNSIGNED ZEROFILL` ✅ |
+| `BIGINT(4)` / `BIGINT(4, zerofill=True)` | unchanged | unchanged |
+
+**Why this fixes all 21 tests:** every numeric MySQL type (`BIGINT`, `TINYINT`, `DECIMAL`, …) and the boolean-as-TINYINT
+case go through `_extend_numeric`, so one check covers all of them. Verified: `test_clsregistry.py` +
+`mysql/test_types.py` gives **143 passed**.
+
+**What it doesn't change:** types without `unsigned=True` produce exactly the same DDL as before.
 
 **Prove it (same breakpoint):** F10, and `spec` becomes `'BIGINT(4) UNSIGNED'`.
 

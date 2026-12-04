@@ -235,6 +235,39 @@ body is set, and seek back to it before resending."
 
 ---
 
+## The bug, explained
+**In one sentence:** when a 307 redirect resends a POST whose body is a file, requests reuses the **same file
+object**, but sending already read it to the end. So the second request promises 4 bytes and sends 0, and the
+server waits until it times out.
+
+**Connecting the pieces:**
+1. **Symptom:** `ReadTimeout`. The traceback shows `send → resolve_redirects → send`, so it's the **second** POST,
+   after the 307, that hangs.
+2. **Step 2:** the only difference from the passing test is `data='test'` vs `data=io.BytesIO(b'test')`. So it's about
+   **file** bodies. A string can be sent any number of times, but a file has a read position.
+3. **Pause 2–3:** the body *is* the caller's file (`body = data`), and `Content-Length: 4` came from `super_len`, which
+   uses `tell()`/`seek()` and carefully **puts the position back** after measuring.
+4. **Pause 4:** a Watch on `request.body.tell()` went `0 → 4` over the first send. Sending reads the file to the end.
+5. **Pause 5:** the redirect send has the **same** BytesIO (same address), still at `4`. Reading from there gives `b''`.
+   The header still says 4, so the server waits for 4 bytes that never come → timeout.
+6. **Pause 6:** `resolve_redirects` builds the new request with `req.copy()`, and `copy()` does `p.body = self.body`,
+   the same object, never rewound. For 307/308 the body is kept on purpose (line 148 only clears it for other codes).
+7. **Pause 7–8:** `seek(0)` fixes SEEKABLE but not PARTIAL. There the file was at position **5** when the request was
+   made, so rewinding to 0 would resend `hello world` instead of ` world`.
+
+**Why this is the problem:** nothing *wrong* runs. A step is **missing**. requests already knows a file's
+position matters (`super_len` saves and restores it), but nothing remembers where the body started, and nothing
+rewinds it before a redirect resends it.
+| | position at first send | after first send | at the resend (bug) | should be |
+|---|---|---|---|---|
+| SEEKABLE | 0 | 4 | 4 → sends `b''` | 0 → sends `test` |
+| PARTIAL | 5 | 11 | 11 → sends `b''` | 5 → sends ` world` |
+
+**Say:** "The redirect resends the same file object, but the first send already read it to the end, so the second
+request has an empty body while still promising 4 bytes, and the server waits. I can't just rewind to 0, because the
+partial test starts mid-file. I need to remember where the body started when the request was prepared, and seek
+back there before resending."
+
 ## The fix: build it outward, and let each error point to the next line
 | Order | Where | Code | How you knew |
 |---|---|---|---|
@@ -246,8 +279,37 @@ body is set, and seek back to it before resending."
 ⚠️ `models.py` has two `__init__` methods: one in `Request` and one in `PreparedRequest`. The error says
 **`'PreparedRequest' object`**, so the default goes in that one.
 
-**Why it works:** the position is saved when the body is prepared (0 or 5), carried through `copy()`, and restored right
-before the resend. So the redirect sends `test` / ` world` again. `seek(0)` alone would resend `hello world` in the partial test.
+### The fix, explained
+It's 4 small pieces, and each one exists for one reason. Together they **remember** the start position, **carry** it to
+the redirect's copy of the request, and **restore** it before resending.
+
+**What each part does:**
+1. **Restore (`sessions.py`, `resolve_redirects`):**
+   `if req.body is not None and req._body_position is not None: req.body.seek(req._body_position)`.
+   Right before the redirect resends, move the file back to where it started.
+   - `req.body is not None`: some redirects clear the body (line 148), so there's nothing to rewind.
+   - `req._body_position is not None`: only file bodies have a position. A string body has nothing to seek.
+2. **Remember (`models.py`, `prepare_body`):** `if hasattr(body, 'tell'): self._body_position = body.tell()`.
+   Record the position at the moment the body is set, before anything reads it (0 in SEEKABLE, 5 in PARTIAL).
+   `hasattr(body, 'tell')` is the same check `super_len` uses to decide "is this a file?".
+3. **Carry (`models.py`, `copy`):** `p._body_position = self._body_position`. The redirect works on a **copy** of
+   the request (Pause 6), and `copy()` copies fields one by one, so a new field has to be copied explicitly or the copy
+   won't have it.
+4. **Default (`PreparedRequest.__init__`):** `self._body_position = None`. Requests with a string or no body never run
+   step 2, so `copy()` would crash reading a field that doesn't exist. `None` means "no position to restore", and step 1
+   checks for it.
+
+**Why the order in the table above:** write the restore line first, because that's where Pause 5 showed the problem.
+Then run the tests and let each `AttributeError` tell you which piece is still missing.
+
+**Before vs after** (the body the redirect actually sends):
+| test | before | after |
+|---|---|---|
+| SEEKABLE (`BytesIO(b'test')`) | `b''` → timeout ❌ | `test` ✅ |
+| PARTIAL (`'hello world'`, read 5 first) | `b''` → timeout ❌ | ` world` ✅ (`seek(0)` would give `hello world` ❌) |
+
+**What it doesn't change:** string and bytes bodies never get a position (`None`), so step 1 skips them. Non-307/308
+redirects still drop the body as before. A first send behaves exactly as it did.
 
 ## Prove it
 Put a red dot on the new `req.body.seek(...)` line. `req.body.tell()` is 4, F10, and now it's 0. Remove the breakpoints and

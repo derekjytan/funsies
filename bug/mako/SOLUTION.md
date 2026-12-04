@@ -139,14 +139,56 @@ searching the second directory?
 
 **Say:** "Same decision line. It crashes on the folder before it ever gets to the second directory."
 
-### Fix (one word, on the decision line)
+### The bug, explained
+**In one sentence:** `get_template` loads anything that **exists** at the path, and a folder exists. So a folder with
+the template's name gets opened like a file and crashes, and the search never gets to the other directories.
+
+**Connecting the pieces:**
+1. **Symptom:** `IsADirectoryError` from `open()` on `.../test/templates/subdir`. `open()` can't read a folder.
+2. **Traceback:** `open` ← `_compile_from_file` ← `_load` ← `get_template` (`lookup.py:269`). Everything below
+   `get_template` just opens whatever path it's given, so the choice was made in `get_template`.
+3. **Pause 1:** the line before the `return self._load(...)` is `if os.path.exists(srcfile):`.
+   - `srcfile` was the folder.
+   - `os.path.exists(srcfile)` was `True`, and so was `os.path.isdir(srcfile)`.
+   - F10 went straight into `_load`.
+
+   That `if` is the only check, and the folder passed it.
+4. **Pause 2:** in the conflicting-names test, the first directory has a **folder** called `foo.html`. It passes the
+   same check, crashes, and the loop never reaches `othersubdir`, where the real `foo.html` file is.
+
+**Why this line is wrong:** the question the code needs to ask is "is there a template **file** here?", but
+`os.path.exists` answers "is there **anything** here?":
+| path | `exists` | `isfile` | what should happen |
+|---|---|---|---|
+| `templates/subdir` (folder) | `True` → loads it ❌ | `False` | skip it |
+| `subdir/foo.html` (folder) | `True` → loads it ❌ | `False` | skip it, try the next directory |
+| `othersubdir/foo.html` (file) | `True` | `True` | load it |
+
+**Say:** "The crash is in `open`, but the decision is this `if`. It uses `exists`, which is also true for folders, so a
+folder gets treated as a template. It should only accept files. Then folders get skipped and the loop goes on to
+the next directory."
+
+### The fix, explained
 Try it in the console first, while paused on the `if`: `os.path.isfile(srcfile)` gives `False`.
 ```python
 if os.path.isfile(srcfile):          # was: os.path.exists(srcfile)
     return self._load(srcfile, uri)
 ```
-**Why it works:** for a folder, `isfile` is False, so the loop moves on to the next directory. If none match, it
-reaches the `raise exceptions.TopLevelLookupException(...)` below the loop, which is exactly what the test expects.
+**What it does:** `os.path.isfile` is `True` only for regular files. So a folder no longer passes the check, and
+the `for dir in self.directories:` loop simply moves on to the next directory. That's the behaviour the loop was
+always meant to have.
+
+**Before vs after:**
+| test | before | after |
+|---|---|---|
+| `test_directory_lookup` (`/subdir`) | `IsADirectoryError` ❌ | no directory has a *file* called `subdir`, so the loop ends and hits the existing `raise exceptions.TopLevelLookupException(...)`, which is what the test asserts ✅ |
+| `..._with_conflicting_names` (`/foo.html`) | crashes on `subdir/foo.html` (a folder) ❌ | skips it, finds `othersubdir/foo.html` (a file), loads it ✅ |
+
+**Why this fixes both tests:** both fail at the same check. One wants "not found" in the end, and the other wants the
+search to keep going. Skipping folders gives both.
+
+**What it doesn't change:** real template files load exactly as before (`isfile` is `True` for them, just like
+`exists`). Paths that don't exist were already skipped.
 
 **Prove it (same breakpoint):** debug `conflicting_names` again.
 1. First pause, in `subdir`: F10 **skips** the load.
@@ -291,8 +333,41 @@ rule, even though a comment generates no code.
 
 **Say:** "A comment produces no Python, so it should count as empty, just like the `endif`. The check doesn't allow for comments."
 
-### Fix
+### The bug, explained
+**In one sentence:** when Mako writes a Python block (`if`, `for`, `while`, `try`) whose body is only `## comments`, it
+should add `pass` to it. But the "is this block empty?" check counts the comment as real content, so no `pass` is
+written and the generated Python is invalid.
+
+**Connecting the pieces:**
+1. **Symptom:** `IndentationError: expected an indented block after 'if' statement`, in `memory:0x...`, which is
+   Python that Mako generated from the template.
+2. **Pause 1:** `print(source)` showed `if True:` with **nothing indented under it**. The `## comment` produced no
+   Python (comments never do), so the `if` is empty, and Python requires at least `pass` there.
+3. **Pause 2:** a conditional breakpoint in `writeline` for `'if True:'` put `visitControlLine` on the Call Stack.
+   Right after writing the `if` line, it decides whether to add `pass`. The comment above that `if` says it's for
+   blocks with "nothing but its own ternary and end control lines".
+4. **Pause 3:** `children` was `[Comment, ControlLine(endif)]`. The part
+   `compat.all(isinstance(c, parsetree.ControlLine) for c in children)` was `False`, because the Comment isn't a
+   ControlLine. So the condition was False, and `writeline("pass")` was skipped.
+
+**Why this line is wrong:** the check means "the block has nothing that produces code". It tests that by asking "is
+every child a control line (`else`/`elif`/`endif`)?". A **Comment** also produces no code, but it fails that test:
+| children of `% if True:` | "all ControlLine?" | `pass` added? | should it be? |
+|---|---|---|---|
+| `[ControlLine(endif)]` | `True` | yes | yes |
+| `[Comment, ControlLine(endif)]` | **`False`** | **no** ❌ | yes, because the comment generates nothing |
+
+**Say:** "The generated `if` has no body because the template's body is just a comment. Mako has a check that adds
+`pass` to empty blocks, but it only counts control lines as 'empty', so a comment makes it think there's real content.
+Comments should count as empty too."
+
+### The fix, explained
 ```python
+# before
+if (not children or
+        compat.all(isinstance(c, parsetree.ControlLine) for c in children) and
+        compat.all((node.is_ternary(c.keyword) or c.isend) for c in children)):
+# after
 if (not children or
         compat.all(isinstance(c, (parsetree.ControlLine, parsetree.Comment))
                    for c in children) and
@@ -300,8 +375,25 @@ if (not children or
                    for c in children if isinstance(c, parsetree.ControlLine))):
     self.printer.writeline("pass")
 ```
-**Why it works:** comments now pass the "nothing real inside" check. The keyword check only looks at
-ControlLines, because a Comment has no `.keyword`. So an `if True:` containing only a comment gets a `pass`.
+**What each part does:**
+- `not children or`: an `if` with no children at all gets `pass` (unchanged).
+- `isinstance(c, (parsetree.ControlLine, parsetree.Comment))`: `isinstance` accepts a **tuple** of types. Now each
+  child may be a control line **or a comment**, and either way the block still counts as having nothing real inside.
+- `... for c in children if isinstance(c, parsetree.ControlLine)`: the second check reads `c.keyword` and `c.isend`.
+  A Comment has no `.keyword` (expand `children[0]` in VARIABLES at Pause 3: there's no `keyword` field), so without this filter it
+  would crash with an AttributeError. The filter makes it look only at the control lines, which is all it was ever
+  meant to check.
+
+**Before vs after** (generated code for `test_commented_blank_control_1`, real):
+```
+before:  if True:            after:  if True:
+                                         pass
+```
+**Why this fixes all 8 tests:** each one is a control block (`if`/`elif`/`else`, `for`, `while`, `try`/`except`) whose
+body is only a `## comment`. They all go through this same `visitControlLine` check, so they all now get a `pass`.
+
+**What it doesn't change:** a block with real content (text, `${...}`, other tags) still has a child that's neither a
+ControlLine nor a Comment, so no `pass` is added, exactly as before.
 
 **Prove it (same breakpoint):** F10 now goes **into** `writeline("pass")`. Then all 8 tests pass.
 
@@ -469,13 +561,58 @@ F10 once.
 
 **Say:** "`visit` looks for `visit_arg`. There isn't one, so it falls back to `generic_visit`, which never writes text. That's the bug."
 
-### Fix (add the missing visitor, next to `visit_Name`)
-Check it first in the console: `node.arg` gives `'y'`.
+### The bug, explained
+**In one sentence:** `SourceGenerator` turns each kind of tree node into text with a method called `visit_<NodeType>`.
+There's no `visit_arg`, so the `arg` nodes that hold a lambda's parameter names are skipped, and the names vanish.
+
+**Connecting the pieces:**
+1. **Symptom:** `'repr(lambda x, y: (x + y))' != 'repr(lambda , : (x + y))'`. Only the parameter names are missing.
+2. **Pause 1:** the tree (`astnode`) still has `arg: 'x'` and `arg: 'y'`, so parsing is fine. The names are lost when
+   the tree is turned back into text.
+3. **Pause 2:** every piece of output goes through `write`. Pausing on `x == 'lambda '` showed `visit_Lambda` writes
+   `lambda `, then calls `signature` to write the parameters.
+4. **Pause 3:** in `signature`, `self.visit(arg)` ran with `arg.arg = 'x'`, and the Watch on `''.join(self.result)`
+   **didn't change**. So that call writes nothing.
+5. **Pause 4:** inside `visit`, `f = self.get_visitor(node)` was `None`.
+   - `get_visitor` looks for `'visit_' + node.__class__.__name__` = `'visit_arg'`.
+   - Cmd+F `def visit_arg` finds nothing.
+   - So `visit` falls back to `generic_visit`, which only visits child **nodes**. The name `'x'` is a plain
+     **string**, so it's skipped.
+
+**Why this is the problem:** it's a **missing method**, not a wrong line. The design is "one `visit_X` per node type"
+(`visit_Name`, `visit_Lambda`, …). The `arg` type has none, so it gets the do-nothing fallback. The code right below
+proves the names *should* come from `.arg`: `*args` and `**kw` are written with
+`self.write('*' + arg_stringname(node.vararg))`, and they come out fine.
+
+**Say:** "The tree has the names. When it's turned back into text, each node type is handled by a `visit_<type>` method,
+and there's no `visit_arg`. So the parameter nodes fall back to `generic_visit`, which never writes text. I need to
+add `visit_arg`, and it should write the node's name."
+
+### The fix, explained
+Check it first in the console, while paused in `visit`: `node.arg` gives `'y'`.
 ```python
 def visit_arg(self, node):
     self.write(node.arg)
 ```
-**Why it works:** `get_visitor` now finds `visit_arg`, which writes the name.
+**What each part does:**
+- `def visit_arg(self, node):` the name has to be exactly `visit_` + the class name `arg`, lowercase, because
+  `get_visitor` builds that exact string. (`visit_Arg` wouldn't be found.)
+- `self.write(node.arg)`: an `arg` node keeps the parameter's name in its `.arg` field (we saw `arg: 'x'` in VARIABLES).
+  `write` adds it to the output, the same way every other visitor does.
+- I put it next to `visit_Name`, the visitor for the similar "a plain name" case.
+
+**Before vs after** (real):
+| expression | before | after |
+|---|---|---|
+| `repr(lambda x, y: (x + y))` | `repr(lambda , : (x + y))` ❌ | `repr(lambda x, y: (x + y))` ✅ |
+| `repr(lambda x=1, *a, **k: x)` | `x` missing before `=1` ❌ | `repr(lambda x=1, *a, **k: x)` ✅ |
+
+**Why it fixes the test:** `get_visitor` now finds `visit_arg`, so each parameter name is written between the commas
+that `signature` already writes.
+
+**Side effect, say it out loud:** `signature` is also used by `visit_FunctionDef`, so `def f(a, b):` gets its parameter
+names back too. That's a fix, not a risk. Type annotations (`x: int`) aren't written, but this generator never
+wrote them, and no test needs them.
 
 **Prove it (same breakpoint):** F10 over `self.visit(arg)`, and WATCH changes to `'repr(lambda x'`. Then the test passes.
 
