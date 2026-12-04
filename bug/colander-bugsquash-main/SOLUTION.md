@@ -8,7 +8,7 @@ the suite shows `506 passed`. Each fix site has a `# BUG N` comment with the ori
 ```bash
 python3 -m venv venv && source venv/bin/activate
 pip install -e ".[testing]"        # or follow the repo's README / contributing.md
-python -m pytest tests --no-cov    # exactly as the repo README says; it expects "502 passing tests and 4 failures"
+python -m pytest tests --no-cov    # the README says bare `pytest`; use python -m so it's the venv's pytest. expects "502 passing tests and 4 failures"
 ```
 Debug with **Python: Debug Current Test File** on `tests/test_colander.py`, or use
 `python -m pytest <node id> --no-cov --pdb`.

@@ -22,6 +22,11 @@ In the real interview:
 2. Open **that folder** in VS Code/Cursor as the workspace root. It holds just that one project.
 3. Follow **that project's** setup instructions (its README: create a venv, install requirements, and so on).
 4. Pick the interpreter: Cmd+Shift+P → **Python: Select Interpreter** → the project's venv.
+   - Always run tests as **`python -m pytest`**, never bare `pytest`, even when the project's README says
+     `pytest ...`. Bare `pytest` can be conda's copy (`~/miniforge3/bin/pytest`), which doesn't have the
+     project's plugins (e.g. colander's `--cov` error).
+   - `python -m` only helps if `python` is the venv's. Check once: `which python` should print a path
+     inside the project's `venv/`. If it doesn't, run `source venv/bin/activate` (or `conda deactivate` first).
 5. Debug with the **built-in** Python debugger actions only:
    - Scripts (integration): open the file → Run and Debug (Cmd+Shift+D) → **Python Debugger: Debug Python File**.
    - Tests (bug squash): open the test file → **Python: Debug Current Test File**. It runs the whole file, so put the first breakpoint inside the failing test's body.
