@@ -55,9 +55,10 @@ eq_(len(clsregistry._registries), 0, "...")  # fails: 1 left
 ---
 
 ## Pause 1: What's left over?
-**Do:** click left of line **250** (the `eq_(..., 0, ...)` from the traceback), then run **Debug Current Test File**.
+**Do:** Cmd+click `test/orm/declarative/test_clsregistry.py:250` in the terminal traceback. It's the failing
+`eq_(len(clsregistry._registries), 0, ...)`. Click left of it (a red dot appears), then **Debug Current Test File**.
 
-**You see (DEBUG CONSOLE):**
+**You see (DEBUG CONSOLE).** The first line is copied from the line you're paused on. The second shows what's in it rather than just the count:
 ```
 >>> len(clsregistry._registries)
 1
@@ -72,7 +73,10 @@ Expand it in VARIABLES (or Watch `list(clsregistry._registries)[0].name`):
 **Say:** "Its children were cleaned up, and it's empty itself, but it was never discarded. It's also the only one without a parent. That's suspicious."
 
 ## Pause 2: Who removes markers from `_registries`?
-**Do:** Cmd+click `_registries` (from the test line) → `clsregistry.py`. Cmd+F `_registries.discard` finds two places:
+**Do:** Cmd+click `_registries` on the test line you're paused on. It jumps to `_registries: Set[...] = set()` in
+`clsregistry.py`. Right-click `_registries` → **Find All References** (Shift+F12). The list shows every place
+it's used: `_registries.add(self)` in the markers' `__init__`s, and `_registries.discard(self)` in **two** `_remove_item`
+methods. **Say:** "Something has to take markers back out. Let me see every place that touches this set." The two discards:
 ```python
 # _MultipleClassMarker._remove_item
 self.contents.discard(ref)
@@ -140,14 +144,31 @@ def test_numeric(self, type_, args, kw, res):
 ```
 Compile a type such as `mysql.BIGINT(4, unsigned=True)` and compare it to the expected DDL string.
 
-### Pause 1: Follow the compile
-**Do:** breakpoint on `self.assert_compile(type_inst, res)`. Debug `test/dialect/mysql/test_types.py` (add the condition
-`'UNSIGNED' in res` so it skips the passing cases). Step Into `assert_compile` until it reaches the MySQL type compiler
-(`visit_BIGINT` and friends in `lib/sqlalchemy/dialects/mysql/base.py`). They all return `self._extend_numeric(type_, spec)`.
-Step Into that.
+### Pause 1: Find the code that appends these words
+**Say:** "`ZEROFILL` does get added and `UNSIGNED` doesn't, and they're the same kind of modifier. If I find the code
+that appends ZEROFILL, the UNSIGNED code should be right next to it."
 
-**You see (VARIABLES):** `type_.unsigned = True`, `type_.zerofill = False`, `spec = 'BIGINT(4)'`.
-The function only checks `type_.zerofill`. **Nothing reads `type_.unsigned`.**
+**Do:** Cmd+Shift+F, search `" ZEROFILL"` (the word from the test names, with the leading space it has in the output),
+limited to `lib/`. There's one hit that appends it, in `lib/sqlalchemy/dialects/mysql/base.py`:
+```python
+def _extend_numeric(self, type_, spec):
+    "Extend a numeric-type declaration with MySQL specific extensions."
+    if not self._mysql_type(type_):
+        return spec
+    if type_.zerofill:
+        spec += " ZEROFILL"
+    return spec
+```
+Reading it, **nothing looks at `unsigned`**. Check it with the debugger before calling it the bug: breakpoint on
+`if type_.zerofill:` → condition `type_.unsigned` (the flag the test passes as `unsigned=True`). Open
+`test/dialect/mysql/test_types.py` → **Debug Current Test File**.
+
+**You see:**
+- CALL STACK: `_extend_numeric` ← `visit_BIGINT` (or another `visit_<TYPE>`) ← … ← `assert_compile` ← `test_numeric`. So this really is
+  on the path of the failing test.
+- VARIABLES: `type_.unsigned = True`, `type_.zerofill = False`, `spec = 'BIGINT(4)'`.
+
+F10 twice: `zerofill` is False, so it returns `'BIGINT(4)'` unchanged.
 
 **Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
 unsigned. That's the bug."

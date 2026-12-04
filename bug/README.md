@@ -16,61 +16,97 @@ Practice projects here, each with a `SOLUTION.md` that walks through every bug i
 All fixes are applied in the source. At each fix site, a `# BUG` comment keeps the original buggy code
 (commented out) and explains how it was found and why the fix works.
 
-> Reminder (see [root README](../README.md)): in the interview you open only the cloned
+> Reminder (see [root README](../README.md)): in the interview you open only the unzipped
 > project and follow its setup. There are no custom launch configs. Use **Python: Debug
 > Current Test File**, or `python -m pytest <node id> --pdb` as a fallback.
 
-## The flow (what the interviewer should see)
+---
 
-The signal is visible debugger skill and reasoning out loud. No guessing, no prints.
+## The rules (for a Claude agent guiding the user: follow these exactly)
+
+The interviewer is watching **how** the bug is found. Every step must come from something
+**already on screen**. If the interviewer could ask "where did that come from?" and the only answer
+is "I already knew", the step is wrong.
+
+### How to get to a file and line, the only allowed ways
+1. **Cmd+click a `file.py:NNN` in the terminal traceback.** It opens the file at that line.
+2. **Click a frame in the CALL STACK** while paused.
+3. **Cmd+click a name in code you're already reading** (a function, class or variable) to jump to its definition,
+   or right-click it → **Find All References** (Shift+F12) to see every place it's used.
+4. **Step**: F10 (over), F11 (into, fn+F11 on a Mac keyboard), Shift+F11 (out).
+5. **Cmd+F / Cmd+Shift+F for text you've just seen on screen**, such as a value in VARIABLES, a word in the error, or a name in the code.
+
+**Never:** Ctrl+G / "go to line N", a line number the user hasn't seen, "open file X" with no
+path that leads there, Cmd+F for a word nobody has seen yet (like a class name you happen to
+know), or a named launch config ("Debug a mako test"). None of those exist in the interview.
+
+### What you may type in the Debug Console or Watch
+- **Look in VARIABLES first.** Expand objects and follow their labels. Most answers are there.
+- An expression **copied from code already read** (e.g. `''.join(self.result)` because `value()` does exactly that).
+- An expression that **tests a suspicious condition** from the line you're paused on (e.g. `os.path.isdir(srcfile)` when the `if` uses `exists`).
+- Say where each expression came from, out loud.
+
+### When you meet something you don't understand
+Read upwards from the failing line to see what produced the value. Cmd+click the function that
+produced it and read its **docstring** and the **docstring at the top of its file**. They usually say in plain
+words what the thing is (e.g. that's how you learn "AST = a tree of the Python code"). Then check the
+real object in VARIABLES. Say: "I don't know this yet, so I'll look at what produces it."
+
+---
+
+## The flow
 
 ### Step 0: Run the whole suite
-`python -m pytest` from the project root (add `--no-cov` if the project enables coverage).
-Read **every** `FAILED` line and write the list down. Each test you debug later must come
-from this list. Several failures often share one bug.
+`python -m pytest` from the project root (add `--no-cov` if the project's README says so).
+Read **every** `FAILED` line and group them by test name and error. Several failures often share one bug.
+Every test you debug later must come from this list.
 
 ### Step 1: Read the traceback
-- The **bottom line** is the exception: what went wrong.
-- The frames above it show the path: test → library code → crash site.
-- pytest's `self=` / `repr` values hint at which object was in a bad state.
-- Then decide what kind of failure it is:
-  - **Crash** (exception): start at the crash site.
-  - **Wrong output** (assert failed): start at the test's assert, then go to where that output was produced.
+- The **bottom line** is the exception or the failed assert: what went wrong.
+- The frames above it are the path: test → library code → crash site.
+- pytest's `self =` / repr values show which object was in a bad state.
+- Decide what kind of failure it is:
+  - **Crash** (an exception): start at the crash site, then go **up** to the line that decided wrongly.
+  - **Wrong output** (an assert): start at the **test line** that compares, read **upwards** to see what produced the
+    value, then find **who wrote the wrong part**.
 
 ### Step 2: Read the test
-The test is the spec. Read what it sets up and what it expects. Cmd+click into the helpers
-it calls. Docstrings reached this way explain unfamiliar ideas, such as what an AST is.
+The test is the spec: what it sets up, what it expects, and its docstring. Cmd+click the helpers it calls.
 
-### Step 3: Pauses, repeated until you find the line that creates the bad value
+### Step 3: Pauses, until you reach the line that creates or decides the bad value
+The first breakpoint goes **inside the failing test** (or at the traceback's crash line), because
+Debug Current Test File runs the whole file. Use a conditional breakpoint (right-click → Edit Breakpoint)
+when a line runs for many tests or many loop iterations.
+
 For each pause, write and say:
-
-- **Do**: where the breakpoint goes and why. Take the line from the traceback or from the
-  frame you're paused in, never from a line number you happen to know.
-  Say it physically: "click left of the line number, a red dot appears."
-- **You see**: the CALL STACK rows, the VARIABLES values, and any `>>>` DEBUG CONSOLE lines.
-- **What it tells you**: the conclusion from that evidence.
-- **Say**: one sentence out loud for the interviewer.
+- **Do**: where the breakpoint goes and **how you got there** (which of the 5 allowed ways). Say it
+  physically: "click left of the line number, a red dot appears."
+- **You see**: CALL STACK rows, VARIABLES values, WATCH values, `>>>` DEBUG CONSOLE lines.
+- **What it tells you**: the conclusion.
+- **Say**: one sentence for the interviewer.
 
 Techniques:
-- Follow the bad value **down the Call Stack** (click frames). Stop at the frame that
-  **creates or decides** the value, not one that only passes it along. The decision is
-  usually an `if`.
-- Step Into (F11, or fn+F11) a producer function. Step Out (Shift+F11) and look for `(return)` values.
-- If the creator isn't on the stack anymore, click the test frame and read backwards to
-  where the variable was assigned, then set a breakpoint there.
-- Use Watch and Debug Console expressions **copied from code you already read**, or ones that test a suspicious condition.
-- Use a conditional breakpoint (right-click the red dot) when a line runs many times.
+- **Follow the bad value down the Call Stack** (click frames). Stop at the frame that **creates or decides**
+  it, not one that only passes it along. The decision is usually an `if`.
+- **Creator no longer on the stack?** Click the test frame and read backwards to where the variable was
+  made, then Cmd+click into it.
+- **Wrong output: find the choke point.** Find the function every piece of output goes through (e.g. `write`,
+  `writeline`, `append`) by Cmd+clicking from the code that produces the output. Put a **conditional breakpoint**
+  in it for the text you care about. When it stops, the CALL STACK shows exactly who wrote it.
+- **Watch** an expression copied from the code (e.g. `''.join(self.result)`), then step and watch it
+  change or **not** change.
+- Step Out (Shift+F11) and look for `(return)` values in VARIABLES.
 
 ### Step 4: Fix
-1. Try the fix as an expression in the Debug Console first.
-2. Make the edit. Keep it as small as possible, ideally one line at the creating line, reusing a function you already stepped through. No refactors.
-3. Prove it: breakpoint on the new line, check the value, then rerun the failing test, then the whole suite.
-4. Explain **why it works**: what the bad value becomes now. Mention side effects (other code that reads this value) out loud, not as extra code.
+1. Try the fix in the Debug Console first.
+2. Make the smallest edit, ideally one line at the creating line, reusing something you already stepped through. No refactors.
+3. **Prove it with the same breakpoint**: run again and see the new path taken. Then rerun the test, then the whole suite.
+4. Explain **why it works**: what the bad value becomes now. Mention side effects out loud, not as extra code.
 
 ### Step 5: Summary
 A spoken summary plus a table:
 
-| Pause | Call Stack told you | Variables told you | Next move |
+| Pause | How you got there | Call Stack / Variables told you | Next move |
 |---|---|---|---|
 
 Then go back to the FAILED list for the next bug.

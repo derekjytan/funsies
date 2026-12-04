@@ -677,12 +677,16 @@ class SourceGenerator(NodeVisitor):
     #   actual:   repr(lambda , : (x + y))
     # the commas are there and x + y in the body is fine, so only the argument
     # names go missing. the test does parse -> ExpressionGenerator -> text, so i
-    # followed ExpressionGenerator -> SourceGenerator -> visit_Lambda -> signature().
-    # broke on self.visit(arg) in signature(): arg is an ast.arg node and arg.arg
-    # is 'x', so the name is in the tree. stepped into visit(): get_visitor()
-    # returned None because it looks for 'visit_' + 'arg' and there was no
-    # visit_arg. so it fell back to generic_visit, which only walks child AST
-    # nodes, and the name is a plain string, so nothing got written.
+    # cmd+clicked ExpressionGenerator -> SourceGenerator and found write(), which
+    # every piece of output goes through. conditional breakpoint in write on
+    # x == 'lambda ', and the call stack showed visit_Lambda -> signature().
+    # watched ''.join(self.result) (copied from value()) and F10 over
+    # self.visit(arg) didn't change it. arg is an ast.arg node and arg.arg is 'x',
+    # so the name is in the tree. F11 into visit(): f = None. cmd+clicked
+    # get_visitor, it looks up 'visit_' + node.__class__.__name__ -> 'visit_arg',
+    # and cmd+f "def visit_arg" found nothing. so it fell back to generic_visit,
+    # which only walks child AST nodes, and the name is a plain string, so
+    # nothing got written.
     #
     # fix: add the missing visitor. an arg node keeps its name in .arg, so just
     # write that.

@@ -6,7 +6,8 @@ one works.
 
 Practice projects here: [request-replay/](request-replay/), [bikemap/](bikemap/),
 [packetpost/](packetpost/), [packetpost-2/](packetpost-2/),
-[reconciliation/](reconciliation/), [best-deal-in-town/](best-deal-in-town/).
+[reconciliation/](reconciliation/), [best-deal-in-town/](best-deal-in-town/),
+[best-deal-in-town-main/](best-deal-in-town-main/).
 
 > Reminder (see [root README](../README.md)): in the interview you open only the cloned
 > project and follow its setup. There are no custom launch configs. To debug a script:
@@ -23,7 +24,8 @@ live (what to read, what to try first, what the real output was, the code, and w
 | packetpost | [SOLUTION.md](packetpost/SOLUTION.md) | Smaller version; 409 recovery bonus |
 | reconciliation | [SOLUTION.md](reconciliation/SOLUTION.md) | Fixed-width files; disputes found by printing the leftover |
 | bikemap | [SOLUTION.md](bikemap/SOLUTION.md) | Includes Part 5 (speed colors) from issue5.pdf |
-| best-deal-in-town | [SOLUTION.md](best-deal-in-town/SOLUTION.md) | Only Part 1 confirmed; later parts guessed; not run (no token) |
+| best-deal-in-town-main | [SOLUTION.md](best-deal-in-town-main/SOLUTION.md) | All part titles known (README table); Parts 1–2 written, 3–4 approach only; not run (no token) |
+| best-deal-in-town | [SOLUTION.md](best-deal-in-town/SOLUTION.md) | Newer copy of the same repo; only Part 1 confirmed; later parts guessed; not run (no token) |
 
 ## The flow for every part
 

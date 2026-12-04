@@ -299,7 +299,9 @@ class _ModuleMarker(_ClsRegistryToken):
         # the class gets garbage collected. broke on the failing eq_ in the test
         # and looked at list(clsregistry._registries) -> one _ModuleMarker named
         # '_sa_module_registry', with parent None and contents {}. so it's empty
-        # but never removed. cmd+f _registries.discard -> here. put a breakpoint
+        # but never removed. cmd+clicked _registries on the test line, then
+        # find all references -> two discards, and this one has the parent check.
+        # put a breakpoint
         # on the pop above with condition self.parent is None. contents became {}
         # but the if was False because parent is None, so discard got skipped.
         #

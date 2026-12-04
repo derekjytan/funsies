@@ -38,6 +38,7 @@ def main():
 
     # part 2: for every package, create a shipping label
     labels = {}
+    # costs added for part 4
     costs = {}
     for package in packages:
         response = s.post(f"{BASE_URL}/packages/{package['id']}/label", json={})

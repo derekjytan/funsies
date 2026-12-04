@@ -828,12 +828,16 @@ class _GenerateRenderMethod(object):
             #
             # how i found it: the error was an IndentationError on "line 22" of
             # memory:0x..., but the template is only ~5 lines, so it has to be the python
-            # mako generated. broke on compile(source, ...) in template.py and did
-            # print(source) in the debug console -> "if True:" with nothing under it.
-            # then followed _compile -> codegen.compile -> visitControlLine (the comment
-            # above literally says this is where pass gets inserted). broke on the if
-            # below: children was [Comment, ControlLine(endif)], and
-            # [isinstance(c, parsetree.ControlLine) for c in children] gave [False, True].
+            # mako generated. cmd+clicked template.py:711 in the traceback, broke on
+            # compile(source, ...) and did print(source) -> "if True:" with nothing
+            # under it. to find who writes that line: read up to _compile ->
+            # codegen.compile -> PythonPrinter -> writeline ("print a line of python").
+            # conditional breakpoint in writeline on line == 'if True:', and the call
+            # stack showed visitControlLine. clicked it and the code right after the
+            # writeline is this pass check. broke on the if below: children was
+            # [Comment, ControlLine(endif)], and the middle check
+            # compat.all(isinstance(c, parsetree.ControlLine) for c in children) was
+            # False, so F10 skipped the writeline("pass").
             #
             # fix: a ## comment doesn't produce any python, so it should count as
             # "empty" just like the endif does. so let Comment pass the first check, and

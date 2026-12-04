@@ -265,8 +265,10 @@ class All(object):
             #
             # how i found it: crash is a TypeError in asdict() on
             # separator.join(msgs), "expected str instance, NoneType found" (or
-            # "list found" in the nested test). broke on that join line and msgs
-            # was something like [[['msg1', None], 'msg2'], None, 'msg3']. read up a
+            # "list found" in the nested test). cmd+clicked the join line in the
+            # traceback, but msgs there is a generator (interpolate yields), so i
+            # broke one line up on msgs = interpolate(msgs) instead: msgs was
+            # ['validator1', None, 'validator3', None]. read up a
             # few lines: msgs gets filled from exc.messages(), and the docstring for
             # messages() says a list msg gets returned as-is, so asdict is just
             # passing along a msg that was already broken. the creator isn't on the

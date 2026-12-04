@@ -2360,9 +2360,10 @@ class MySQLTypeCompiler(compiler.GenericTypeCompiler):
         # how i found it: every failing test name ends in UNSIGNED, and the
         # assert is 'BIGINT(4)' != 'BIGINT(4) UNSIGNED'. ZEROFILL still shows up
         # in the zerofill ones, so whatever adds ZEROFILL works and just the
-        # UNSIGNED part is missing. assert_compile -> the mysql type compiler ->
-        # visit_BIGINT etc all call _extend_numeric(type_, spec). broke here and
-        # type_.unsigned was True, but nothing in this function ever looks at it.
+        # UNSIGNED part is missing. cmd+shift+f " ZEROFILL" in lib/ -> this
+        # function. breakpoint on the zerofill if with condition type_.unsigned:
+        # call stack showed visit_BIGINT <- ... <- assert_compile <- test_numeric,
+        # and type_.unsigned was True, but nothing in this function looks at it.
         #
         # fix: add UNSIGNED the same way ZEROFILL gets added. order matters,
         # mysql wants "UNSIGNED ZEROFILL", so unsigned goes first.

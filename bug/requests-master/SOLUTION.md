@@ -7,8 +7,10 @@ fix sites are commented as `BUG FIX part 1–4 of 4`. Part 1 in `sessions.py` ha
 The flow follows [../README.md](../README.md) and is the one you practised and approved.
 
 ## Setup (interview: a fresh clone opened on its own)
+⚠️ **Use Python 3.10, not 3.12.** `requirements.txt` pins old packages (Flask 0.10.1, Werkzeug 0.11, pytest-httpbin 0.2).
+On 3.12 they install, but pytest crashes on startup with `AttributeError: __spec__` (checked 2026-12-03).
 ```bash
-python3 -m venv venv && source venv/bin/activate
+python3.10 -m venv venv && source venv/bin/activate      # or ~/miniforge3/bin/python3 (3.10.14)
 pip install -r requirements.txt && pip install -e .
 python -m pytest tests/test_requests.py -p no:cacheprovider
 ```
@@ -55,9 +57,11 @@ last requests line before the adapter, so I'll inspect the request there."
 ---
 
 ## Pause 1: Stop inside the failing test
-**Do:** click left of line **177** (a red dot appears). Cmd+Shift+D → **Python: Debug Current Test File** → ▶.
-Once paused there, open `requests/sessions.py`, Ctrl+G `597` (from the traceback), and add a red dot on
-`r = adapter.send(request, **kwargs)`. Then F5.
+**Do:** Cmd+click `tests/test_requests.py:177` in the terminal traceback, then click left of that line (a red dot
+appears). Cmd+Shift+D → **Python: Debug Current Test File** → ▶.
+Once paused there, go back to the terminal and Cmd+click **`requests/sessions.py:597`** in the same traceback. It's the
+second `send`, the last requests line before the adapter. It opens on `r = adapter.send(request, **kwargs)`, so add a
+red dot there. Then F5.
 
 **Say:** "I break in the test first, so the shared `send` breakpoint doesn't stop for other tests."
 
@@ -134,9 +138,9 @@ Break at 186, then 597 again. First send: `tell()` is **5** and Content-Length i
 | 1 | `sessions.py` `resolve_redirects`, after `168 req = prepared_request` | `if req.body is not None and req._body_position is not None: req.body.seek(req._body_position)` | Pause 2b: the position is wrong right before the resend |
 | 2 | `models.py` `prepare_body`, inside `if is_stream:` after `448 body = data` | `if hasattr(body, 'tell'): self._body_position = body.tell()` | Error: `'PreparedRequest' object has no attribute '_body_position'`. Record it where the body is set |
 | 3 | `models.py` `copy()`, before `return p` | `p._body_position = self._body_position` | Same error again. `req` is a **copy**, and Pause 3 showed `copy` copies fields one by one |
-| 4 | `models.py` **`PreparedRequest.__init__`** (line ~293, after `self.hooks = default_hooks()`) | `self._body_position = None` | New error in `copy()` for non-file bodies (36 failures). Every request needs a default |
+| 4 | `models.py` **`PreparedRequest.__init__`** (Cmd+Shift+F `class PreparedRequest`, the name from the error, then its `__init__`, after `self.hooks = default_hooks()`) | `self._body_position = None` | New error in `copy()` for non-file bodies (36 failures). Every request needs a default |
 
-⚠️ `models.py` has two `__init__` methods: `Request` (~227) and `PreparedRequest` (~293). The error says
+⚠️ `models.py` has two `__init__` methods: one in `Request` and one in `PreparedRequest`. The error says
 **`'PreparedRequest' object`**, so the default goes in that one.
 
 **Why it works:** the position is saved when the body is prepared (0 or 5), carried through `copy()`, and restored right
