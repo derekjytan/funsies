@@ -9,8 +9,9 @@ The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
-- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
-  before **The bug, explained** and **The fix, explained**
+- every pause has **Understand the code (show how you know)**: each fact comes with what you read, clicked or saw
+  that tells you it. Each bug has **How the code works** (built only from those facts) before **The bug, explained**
+  and **The fix, explained**
 
 ## Setup (interview: a fresh clone opened on its own)
 ⚠️ **Use Python 3.10, not 3.12.** `requirements.txt` pins old packages (Flask 0.10.1, Werkzeug 0.11, pytest-httpbin 0.2).
@@ -84,10 +85,14 @@ resending a file body."
 2. In `tests/test_requests.py`, **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_SEEKABLE` →
    Debug Test**. `send` is used by every test, but only this one runs, so the red dot stops only for it.
 
-**What this code does:** `Session.send(request)` takes a **prepared** request (method, URL, headers and body, all ready
-to go) and `adapter.send` writes it to the network and reads the response. Below the red dot, `send` checks whether
-the response is a redirect and, if so, calls `self.resolve_redirects(...)`. That's the `send` → `resolve_redirects` →
-`send` loop we saw in the traceback.
+**Understand the code (show how you know):** I read `send` around the red dot:
+| I read / click / see | So I know |
+|---|---|
+| Its docstring: *"Send a given PreparedRequest."* Cmd+click `PreparedRequest`: *"containing the exact bytes that will be sent to the server"* | `send` takes a request that's fully built, body included |
+| A few lines up: `adapter = self.get_adapter(url=request.url)`. Cmd+click `get_adapter`: *"Returns the appropriate connection adapter for the given URL"* | The adapter is what talks to the network |
+| The red-dot line: `r = adapter.send(request, **kwargs)`. Cmd+click it: `HTTPAdapter.send`, *"Sends PreparedRequest object. Returns Response object."* | This line actually sends the request and gets the response back in `r` |
+| Below the red dot: `gen = self.resolve_redirects(r, request, **kwargs)`, then `history = [resp for resp in gen]` | After every send it hands the response to `resolve_redirects` |
+| Cmd+click `resolve_redirects`: docstring *"Receives a Response. Returns a generator of Responses"*, and its loop `while resp.is_redirect:` | If the response is a redirect, it sends again from inside there. **That's the `send` → `resolve_redirects` → `send` from the traceback** |
 
 **Say:** "I'm debugging just this test, so the breakpoint in the shared `send` only stops for the failing case."
 
@@ -131,10 +136,16 @@ treats files.
 104  return max(0, total_length - current_position)
 ```
 
-**What this code does:** `prepare_body` is where a `PreparedRequest` gets its body. For a file-like `data` it goes
-into the `is_stream` branch: the body **is** the file object (it'll be read when sent), and `Content-Length` is set from
-`super_len(data)`. `super_len` works out "how many bytes are left to read". It notes the current position with
-`tell()`, jumps to the end with `seek(0, 2)` to get the total, puts the position back, and returns total − current.
+**Understand the code (show how you know):** I read the function the `Content-Length` hit is in, from the top:
+| I read / click / see | So I know |
+|---|---|
+| The function name and docstring: `prepare_body`, *"Prepares the given HTTP body data."* | This is where a request gets its body |
+| `is_stream = all([hasattr(data, '__iter__'), not isinstance(data, (basestring, list, tuple, Mapping))])` | A "stream" is anything you can iterate that isn't a string, list, tuple or dict. A `BytesIO` file qualifies |
+| `if is_stream:` → `body = data` | For a stream, the body **is** the caller's file object, not a copy of its bytes |
+| `length = super_len(data)`, and below it `Content-Length` is set from `length` | The promised length comes from `super_len` |
+| Cmd+click `super_len`: `current_position = o.tell()`, then `o.seek(0, 2)` and `total_length = o.tell()` | `tell()` reports where the file is. `seek(0, 2)` jumps to the end, so `tell()` there gives the total size |
+| The comment *"seek back to current position to support partially read file-like objects"* → `o.seek(current_position or 0)` | After measuring, it **puts the position back**. The authors knew a file can be part-read |
+| `return max(0, total_length - current_position)` | The length is "bytes left from the current position". That's why the test's `'test'` gives 4 |
 
 **Answer:** `tell()` is the file's current position, and `seek()` moves it. This code is careful to **put the position
 back** after measuring, because a file may be partly read already.
@@ -153,8 +164,12 @@ back** after measuring, because a file may be partly read already.
    only reports, so it's safe. (`read()` would move the position, so never put it in Watch.)
 2. F10 to step over `adapter.send`.
 
-**What this code does:** to send a file body, the adapter **reads** the file, and reading moves the file's position
-forward, just like reading a book moves your bookmark. Nothing in `send` puts it back afterwards.
+**Understand the code (show how you know):**
+| I read / click / see | So I know |
+|---|---|
+| Cmd+click `adapter.send` on the red-dot line (`HTTPAdapter.send`) and scroll: `conn.urlopen(..., body=request.body, ...)` | The file object itself is handed to the network library, which has to read it to send it |
+| What `super_len` taught me in Pause 3: reading position comes from `tell()` | If sending reads the file, `tell()` should go up. The Watch below checks that |
+| The lines after `adapter.send` in `Session.send`: timing, hooks, cookies, `resolve_redirects`. No `seek` anywhere | Nothing in `send` puts the position back afterwards |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -203,15 +218,15 @@ never come, until the timeout. That matches the ReadTimeout.
 3. Cmd+click `copy` to open `models.py:315`. Line `321 p.body = self.body` copies the **same file object** across,
    and nothing rewinds it.
 
-**What this code does:** `resolve_redirects` is a loop: `while resp.is_redirect:`. Each time round it:
-- makes a new request by copying the previous one (`req.copy()`)
-- points it at the redirect's URL, and picks the method (`rebuild_method`). A 307 keeps `POST`.
-- clears the body for normal redirects, but **keeps** it for 307/308, which by definition mean "send the same request
-  again, here"
-- fixes up cookies, auth and proxies, then sends it with `self.send(...)`
-
-`copy()` builds a new `PreparedRequest` field by field. Headers and cookies get their own copies
-(`self.headers.copy()`), but the body is just `p.body = self.body`, so both requests share **one** body object.
+**Understand the code (show how you know):** I read `resolve_redirects` from the top, in the frame I clicked:
+| I read / click / see | So I know |
+|---|---|
+| `while resp.is_redirect:` → `prepared_request = req.copy()` | Each redirect starts by copying the previous request |
+| `self.rebuild_method(prepared_request, resp)`. Cmd+click: *"When being redirected we may want to change the method of the request"*. It switches to `GET` only for `see_other` (303), `found` (302), and `moved` (301) with a POST | None of those is a 307, so **a 307 keeps `POST`** |
+| `if resp.status_code not in (codes.temporary_redirect, codes.permanent_redirect):` → `prepared_request.body = None` | Normal redirects drop the body. A **307/308 keeps it**, on purpose: those mean "send the same request again, here" |
+| Further down: `req = prepared_request`, then `resp = self.send(req, ...)` (the frame I'm in) | The copy is what gets sent |
+| Cmd+click `copy`: `p.headers = self.headers.copy()`, `p._cookies = _copy_cookie_jar(...)`, but `p.body = self.body` | Headers and cookies get their own copies. The body doesn't: **both requests share one file object** |
+| VARIABLES → `req` → `body` here, compared with Pause 2 | The same `<_io.BytesIO ...>` address, so it really is the same object |
 
 **Answer:** the redirect reuses the body object as it is. `super_len` carefully seeks back, but nothing does that
 before a resend.

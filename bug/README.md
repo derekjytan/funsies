@@ -106,15 +106,27 @@ Each pause in every SOLUTION.md, and every pause an agent guides the user throug
 **Get there:** numbered physical steps. Each one names how you got there (traceback Cmd+click,
   Call Stack frame, Cmd+click a name, stepping, Cmd+F for text on screen). Say why *this* line gets the red dot,
   and where the condition text came from.
-**What this code does:** before reading any values, say in plain words what the function you've landed in
-  is for and what it's doing on the lines around the red dot. Take it from the function name, its docstring,
-  and the lines you can see. This is how you show the interviewer you understand the code, not just the values.
+**Understand the code (show how you know):** before reading any values, work out what the code around the
+  red dot does, one piece of evidence at a time, and say each one out loud:
+  | I read / click / see | So I know |
+  Every row starts from something on screen: a line you read, a name you Cmd+click into, a docstring or
+  comment, a value in VARIABLES. Then it says what that tells you. Never state a fact with no row behind it.
 **Look:** a table, one row per thing you check:
   | I want to know | Look at / type | Why I know to type that | You see |
 **Answer:** the answer to the question.
 **Next question:** what that answer makes you ask next (this is the "why" for the next pause).
 **Say:** the sentence for the interviewer.
 ```
+
+**Why "show how you know" matters most:** the strongest signal in this round is understanding an unfamiliar
+codebase *while* you debug. A claim like "this is the cache" with nothing behind it sounds like you already knew
+the answer. Earn each word:
+- Bad: "It tries the cache first."
+- Good: "It does `self._collection[uri]` inside a `try`. Cmd+click `_collection`: in `__init__` it's
+  `util.LRUCache(...)`. And `_load`, which is in the traceback, stores into `self._collection[uri]` after building
+  the template. So `_collection` is a cache of loaded templates, and a `KeyError` means a miss."
+
+When you don't know a word yet (cache, AST, visitor), say so, then click into the code until you do.
 
 The "Why I know to type that" column is required. Allowed reasons: "it's in VARIABLES", "copied from the
 line I'm paused on", "copied from `<function>` I read in step X", "tests the suspicion from the error message".
@@ -139,7 +151,8 @@ SOLUTION.md has this section for every bug, right before "The bug, explained":
 ```
 ### How the code works (what the investigation taught us)
 **The path:** numbered, from the test's call down to the decision line. One line per function:
-  what its job is, in plain words, and how you learned it (docstring, stepping, a pause).
+  what its job is, in plain words, and **where you learned it** (which pause, which line, docstring or click).
+  Nothing in this story may be new: every fact must already have come up in a pause.
 **What should happen for this test:** the same path, with this test's input, if the code were right.
 **Where it goes off:** one line naming the exact step where reality differs. This leads into "The bug, explained".
 **Say:** 2-4 sentences: "Here's how this part of the code works…".

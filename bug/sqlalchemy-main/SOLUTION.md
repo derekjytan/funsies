@@ -11,8 +11,9 @@ The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
-- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
-  before **The bug, explained** and **The fix, explained**
+- every pause has **Understand the code (show how you know)**: each fact comes with what you read, clicked or saw
+  that tells you it. Each bug has **How the code works** (built only from those facts) before **The bug, explained**
+  and **The fix, explained**
 
 > `INTERVIEWDB_STRIPE_BUG_SQUASH_ROUND_QUESTIONS.txt` only says more questions exist on InterviewDB. There are no instructions in it.
 > Full run: `test/base` + `test/sql` + `test/orm` gave 2 failed / 17,246 passed (~75s). Everything else gave 21 failed / 5,575 passed (~6.5 min).
@@ -85,14 +86,15 @@ all go away, and one doesn't. I want to know **which** one is left, because that
    **Why here:** it's the moment the test checks, so cleanup has already happened.
 2. **Right-click the ▶ next to `def test_class_cleanout` → Debug Test**.
 
-**What this code does:** read the test from the top while paused.
-- `_registries` is a module-level `set` that holds every tracking object ("marker") the class registry creates
-  (Cmd+click it: `_registries: Set[...] = set()`).
-- `_add_class("Foo", f1, base._class_registry)` registers a class called `Foo` from module `foo.bar`, so it can later be
-  found by name (`"Foo"`) or by module path (`"foo.bar.Foo"`, `"bar.Foo"`).
-- The first `eq_` says that creates 6 markers.
-- `del f1` + `gc_collect()` deletes the class and runs the garbage collector, and the last `eq_` says every marker
-  should then be gone. So the registry must **clean up after itself** when a class disappears.
+**Understand the code (show how you know):** I read the test from the top while paused, and click into what I don't know:
+| I read / click / see | So I know |
+|---|---|
+| Cmd+click `_registries` (on the red-dot line): `_registries: Set[_ClsRegistryToken] = set()`, at the top of `clsregistry.py` | It's one module-level set. The file's docstring says it handles *"the string class registry used by declarative"* |
+| Cmd+click `MockClass` in the test: `self.__module__ = ".".join(tokens[0:-1])`, `self.__name__ = tokens[-1]` | `"foo.bar.Foo"` becomes a fake class named `Foo` in module `foo.bar` |
+| Cmd+click `_add_class`: docstring *"Add a class to the _decl_class_registry"*, then the comment *"build up a tree like this: myapp->snack->nuts->(classes), snack->nuts->(classes), nuts->(classes) … this allows partial token paths to be used"* | Registering a class also builds a **tree of module names**, so it can be found by partial paths like `bar.Foo` |
+| In `_add_class`: `_ModuleMarker("_sa_module_registry", None)` | The tree has a root marker, created with `None` as its second argument |
+| The test's first `eq_(len(clsregistry._registries), 6)` | Registering one class puts **6** objects into `_registries` |
+| `del f1`, `gc_collect()`, then `eq_(len(...), 0, "Class registry is expected to be empty once the class is removed.")` | When the class is garbage collected, every one of those objects must leave the set. The registry has to **clean up after itself** |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -140,15 +142,16 @@ removed itself. It's also the only one without a parent. That's suspicious."
    - **Why that text:** it's the thing that's special about the leftover (Pause 1), so the breakpoint stops only for the root.
 5. Restart (Cmd+Shift+F5), which reruns the same single test.
 
-**What this code does:** this is how cleanup travels **up** the tree of markers.
-- A `_MultipleClassMarker` holds **weak references** to the classes (`weakref.ref(item, self._remove_item)` in its
-  `__init__`). A weak reference doesn't keep the class alive, and when the class is garbage collected, Python calls
-  `_remove_item` for you.
-- `_MultipleClassMarker._remove_item` drops the dead class. If it's now empty, it discards itself from `_registries`
-  and calls `on_remove`. Cmd+click where it's created, in `_ModuleMarker.add_class`:
-  `on_remove=lambda: self._remove_item(name)`. So it tells the module marker that holds it.
-- `_ModuleMarker._remove_item(name)` (where we are) removes that entry. If it's now empty, it should remove itself
-  and tell **its** parent, and so on up to the root.
+**Understand the code (show how you know):** how does cleanup start, and how does it travel? I read the two classes
+from the Find All References hits:
+| I read / click / see | So I know |
+|---|---|
+| `_MultipleClassMarker.__init__`: `self.contents = {weakref.ref(item, self._remove_item) for item in classes}` | It holds the class through a **weak reference** (doesn't keep it alive), with `_remove_item` passed as a callback |
+| The test does `del f1` then `gc_collect()`, and the red dot in `_remove_item` is hit **during** that `gc_collect()` line (the test frame at the bottom of the CALL STACK) | When the class is garbage collected, Python calls that callback. **That's what starts cleanup** |
+| `_MultipleClassMarker._remove_item`: `self.contents.discard(ref)`, then `if not self.contents:` → `_registries.discard(self)` → `if self.on_remove: self.on_remove()` | It drops the dead class. Once empty, it leaves `_registries` and calls `on_remove` |
+| Who sets `on_remove`? Cmd+click `_MultipleClassMarker` in `_ModuleMarker.add_class`: `_MultipleClassMarker([cls], on_remove=lambda: self._remove_item(name))` | `on_remove` tells the **module marker** that holds it to remove that name |
+| `_ModuleMarker.__init__(self, name, parent)` with `self.parent = parent`, and the root was made with `parent=None` (in `_add_class`, Pause 1) | Each module marker knows its parent, and the root has none |
+| `_ModuleMarker._remove_item` (where I am): `self.contents.pop(name, None)`, then `if not self.contents and self.parent is not None:` → `self.parent._remove_item(self.name)` and `_registries.discard(self)` | An emptied module marker tells its parent and leaves the set, so cleanup climbs the tree. **But both steps need a parent** |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -322,13 +325,14 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
    - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
 3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
 
-**What this code does:** when it stops, click the `visit_BIGINT` frame in the CALL STACK.
-- SQLAlchemy turns a type object into SQL text with a **type compiler**. It has one `visit_<TYPE>` method per type,
-  picked by the type's name, the same visitor idea as `visit_` + class name elsewhere.
-- `visit_BIGINT` builds the base text, `"BIGINT(4)"` from `display_width`, and hands it to `_extend_numeric(type_, spec)`.
-- `_extend_numeric`'s docstring: *"Extend a numeric-type declaration with MySQL specific extensions"*. It starts from
-  `spec`, adds a word for each MySQL-only flag that's set, and returns the result. (`_mysql_type` just checks that
-  it's a MySQL type, which can have these flags.)
+**Understand the code (show how you know):** when it stops, I use the CALL STACK to see how I got here:
+| I read / click / see | So I know |
+|---|---|
+| Scroll up from `_extend_numeric` to its class: `class MySQLTypeCompiler(compiler.GenericTypeCompiler)`, full of methods named `visit_NUMERIC`, `visit_BIGINT`, `visit_MEDIUMINT`… | A **type compiler** turns type objects into SQL text, with one `visit_<TYPE>` method per type |
+| CALL STACK: click the frame below `visit_BIGINT`, `_compiler_dispatch` in `visitors.py`. Docstring: *"Look for an attribute named `visit_<visit_name>` on the visitor, and call it"* | That's how `visit_BIGINT` was picked: by the type's name |
+| Click the `visit_BIGINT` frame: `"BIGINT(%(display_width)s)" % {...}`, passed to `self._extend_numeric(type_, ...)` | It builds the base text, `BIGINT(4)`, and hands it to `_extend_numeric` to finish |
+| `_extend_numeric`'s docstring: *"Extend a numeric-type declaration with MySQL specific extensions"*, then `if type_.zerofill: spec += " ZEROFILL"` → `return spec` | It adds a word for each MySQL-only flag that's set, and returns the result |
+| Its first lines: `if not self._mysql_type(type_): return spec`. Cmd+click `_mysql_type`: `return isinstance(type_, (_StringType, _NumericCommonType))` | That's just a guard: only MySQL's own types have these flags |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |

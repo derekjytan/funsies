@@ -7,8 +7,9 @@ and why the fix works. The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
-- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
-  before **The bug, explained** and **The fix, explained**
+- every pause has **Understand the code (show how you know)**: each fact comes with what you read, clicked or saw
+  that tells you it. Each bug has **How the code works** (built only from those facts) before **The bug, explained**
+  and **The fix, explained**
 
 ## Setup (interview: a fresh clone opened on its own)
 ```bash
@@ -104,14 +105,16 @@ exception already had? That tells me whether to fix `asdict` or look further bac
 4. In `tests/test_colander.py`, **right-click the ▶ next to `def test_validator_returns_none` → Debug Test**.
    No condition is needed: other tests use `asdict` too, but only this one runs.
 
-**What this code does:** `asdict` turns an error (an `Invalid` exception, which may have child errors) into a dict of
-`{field name: "message; message"}`. Read it top to bottom:
-- `for path in self.paths():` goes through each chain of errors from the top error down to a leaf. Here there are no
-  children, so there's one path: just this error.
-- `for exc in path:` collects every message on that chain into `msgs` (`msgs.extend(exc.messages())`) and builds the
-  key (`node1`).
-- `interpolate(msgs)` fills in any translation placeholders. Plain strings go through unchanged.
-- `separator.join(msgs)` glues the messages into one string with `'; '`. That's why every item must be a string.
+**Understand the code (show how you know):** I read `asdict` top to bottom while paused, and click into what I don't know:
+| I read / click / see | So I know |
+|---|---|
+| Its docstring: *"Return a dictionary containing a basic … error report for this exception"*, and *"error messages are joined with"* `separator` | Its job: turn this error into a dict of `{field: "message; message"}` |
+| `for path in paths:`, where `paths = self.paths()`. Cmd+click `paths`: *"A generator which returns each path through the exception graph … leftmost item will represent the root … rightmost … the leaf"* | An error can have child errors (a tree), and this walks each chain from the top error down to a leaf |
+| VARIABLES → `self` → `children` | Empty, so there's one path: just this error |
+| `for exc in path:` → `exc.msg and msgs.extend(exc.messages())` | For each error on the chain, it adds its messages to `msgs` |
+| `keyname = exc._keyname()` … `errors['.'.join(keyparts)] = msgs` | The dict key is built from the node names: `node1` here |
+| `msgs = interpolate(msgs)`, Cmd+click `interpolate`: `for s in msgs:` → `yield s.interpolate()` if it has that method, otherwise `yield s` | It fills in placeholders on special message objects, and passes plain strings through unchanged |
+| The `separator` default in the signature, `separator='; '`, then `separator.join(msgs)` | It glues the messages together with `'; '`. **`join` only accepts strings**, which is why a `None` crashes it |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -171,11 +174,14 @@ anymore (it already returned), so I go back to the test and follow where `exc` c
    the same single test.
    It stops here before `asdict` ever runs.
 
-**What this code does:** `All` is a validator made of other validators. `__call__` runs **every** child validator,
-not stopping at the first failure. Each failure is an `Invalid` caught into `excs`. If any failed, it builds **one**
-combined `Invalid` whose message is a list of the children's messages, copies over their child errors
-(`exc.children.extend(e.children)`), and raises that. So this line decides what the combined message looks like, and
-`asdict` later joins it.
+**Understand the code (show how you know):** I read `All` from the class line down, in the file I just Cmd+clicked into:
+| I read / click / see | So I know |
+|---|---|
+| Docstring: *"Composite validator which succeeds if none of its subvalidators raises an `Invalid` exception"*, and `__init__`: `self.validators = validators` | `All` is one validator built from several others |
+| `__call__`: `for validator in self.validators:` → `try: validator(node, value)` → `except Invalid as e: excs.append(e)` | It runs **every** child validator, and doesn't stop at the first failure. Each failure is caught into `excs` |
+| VARIABLES → `excs` | Four `Invalid`s, one per child validator in the test |
+| `if excs:` → `exc = Invalid(node, [exc.msg for exc in excs])` | If any failed, it builds **one** combined `Invalid`. Its message is a list made from each child's `.msg` |
+| The next lines: `exc.children.extend(e.children)` then `raise exc` | It copies the children's child errors over, and raises the combined one. **That's the exception `asdict` got** in Pause 1 |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -195,8 +201,9 @@ the Nones and flattens the lists.
 ### How the code works (what the investigation taught us)
 **The path:**
 1. **A validator** is any callable `validator(node, value)`. It returns nothing if the value is OK, and raises
-   `colander.Invalid(node, msg)` if not. The test's `DummyValidatorWithMsgNone` raises with `msg=None`, meaning
-   "failed, but no message".
+   `colander.Invalid(node, msg)` if not. (Seen in `All.__call__` in Pause 2: `validator(node, value)` inside
+   `try` / `except Invalid`.) The test's `DummyValidatorWithMsgNone` raises with `msg=None`, meaning "failed, but no
+   message" (Step 2).
 2. **`Invalid`** is the error object. `.msg` is exactly what was passed in: a string, `None`, or a **list** (when it came
    from `All`). `messages()` turns that raw `.msg` into a list of messages: list → as-is, `None` → `[]`, string →
    `[string]`. Read its docstring in Pause 1.
@@ -328,13 +335,14 @@ should match. So I'll follow both calls and see where their paths split."
    `return self._impl(node, appstruct, callback, accept_scalar)` and F11.
 5. In `_impl`, F10 down to `for num, subval in enumerate(value):`.
 
-**What this code does:** say each layer as you step through it.
-- **`SchemaNode.serialize`** is the node level. If the value is `null` ("no value"), it swaps in the node's `default`,
-  then hands the value to its **type** (`self.typ.serialize`).
-- **`Sequence.serialize`** is the type level for a list. It returns `null` for `null`, otherwise it calls `_impl`.
-- **`_impl`** does the work for each item. A sequence schema has **one** child node describing every item
-  (`subnode = node.children[0]`). The loop calls `callback(subnode, subval)` for each item and collects the results in
-  `result`.
+**Understand the code (show how you know):** say each layer as you step through it:
+| I read / click / see | So I know |
+|---|---|
+| `SchemaNode.serialize`: docstring *"If `appstruct` is `colander.null`, return the serialized value of this node's `default`"*, and the lines `if appstruct is null: appstruct = self.default` → `cstruct = self.typ.serialize(self, appstruct)` | The **node** level swaps a `null` value for the node's default, then hands the value to its **type** (`self.typ`) |
+| F11 lands in `Sequence.serialize`. Cmd+click `Sequence` on the class line: *"A type which represents a variable-length sequence of nodes, all of which must be of the same type"* | This is the **type** level, for a list |
+| Its first lines: `if appstruct is null: return null`, then `def callback(subnode, subappstruct): return subnode.serialize(subappstruct)`, then `return self._impl(...)` | It special-cases `null`, defines a `callback` that serializes one item, and passes the list to `_impl` |
+| In `_impl`: `subnode = node.children[0]` | A sequence has **one** child node that describes every item (in the test, `item`, with `default="abc"`) |
+| `for num, subval in enumerate(value):` → `sub_result = callback(subnode, subval)` → `result.append(sub_result)` | It serializes each item with `callback`, and collects the results in `result` |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -360,9 +368,12 @@ should match. So I'll follow both calls and see where their paths split."
 3. F10 into the loop and F11 into `callback(subnode, subval)`. `callback` is `subnode.serialize(subappstruct)`, defined
    in `Sequence.serialize`. F11 again into `SchemaNode.serialize`.
 
-**What this code does:** `callback` sends each item back through `SchemaNode.serialize`, this time on the **item**
-node (`item = colander.SchemaNode(colander.String(), default="abc")`). So the same "null → default" rule from Pause 1
-runs again, once per item, using the item's default.
+**Understand the code (show how you know):**
+| I read / click / see | So I know |
+|---|---|
+| `callback` (read in Pause 1): `return subnode.serialize(subappstruct)`, and F11 lands in `SchemaNode.serialize` again | Each item goes back through the **node**-level `serialize` |
+| VARIABLES → `self` in this frame | This time `self` is the **item** node (`String`, `default='abc'`), not the schema |
+| The same lines from Pause 1: `if appstruct is null: appstruct = self.default` | So the "null → default" rule runs again, once per item, using the **item's** default |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |

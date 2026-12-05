@@ -6,8 +6,9 @@ with the bugs put back. It follows the rules in [../README.md](../README.md).
   No Ctrl+G, and no line numbers from memory.
 - **Every pause starts with a question** and says why we're asking it.
 - Every expression says where it came from.
-- Every pause says **what the code there does**, and each bug has **How the code works** (the story of the code
-  path) before **The bug, explained** and **The fix, explained**.
+- Every pause has **Understand the code (show how you know)**: each fact about the code comes with what you read,
+  clicked or saw that tells you it. Each bug then has **How the code works** (the story, built only from those facts)
+  before **The bug, explained** and **The fix, explained**.
 
 > **State of this folder:** the three bugs are in place (`11 failed`), ready to practise. The fixed version, with
 > `# BUG N` notes at each fix site, is in git commit `dfef2ef`.
@@ -70,8 +71,8 @@ test/test_lookup.py:42  self.assertRaises(exceptions.TopLevelLookupException, tl
 - **Bottom line:** it called `open()` on a **folder** (`subdir`).
 - **Path:** test → `get_template` → `_load` → `open`. `util.py` and `template.py` just open whatever path they're given.
   `lookup.py:258` is where mako **chose** to load this path.
-- The `KeyError: '/subdir'` printed above it ("during handling of the above exception") is just a cache miss.
-  It's what sends the code into the `except KeyError:` branch that searches the folders.
+- There's also a `KeyError: '/subdir'` printed above it ("during handling of the above exception"), at
+  `lookup.py:247`. I don't know yet what that lookup is. I'll find out when I read `get_template`, and I won't guess.
 
 **Say:** "It tried to `open()` a folder as if it were a template file. The last place mako decided anything is
 `lookup.py:258`, where it chose to load it."
@@ -101,16 +102,21 @@ found the decision. Everything after it (`_load`, `open`) just does what it's to
 3. In `test/test_lookup.py`, **right-click the ▶ next to `def test_directory_lookup` → Debug Test**. No condition
    is needed, because only this test runs and it calls `get_template` once.
 
-**What this code does:** `get_template(uri)` turns a name like `"/subdir"` into a `Template` object. Read it top to
-bottom while paused:
-- First it tries the cache, `self._collection[uri]`. A miss raises `KeyError`, which is the `KeyError: '/subdir'` we saw
-  in the traceback.
-- In the `except KeyError:` branch it strips the leading `/` (`re.sub(r'^\/+', '', uri)`).
-- Then it **searches**: `for dir in self.directories:` it builds `srcfile` = that folder + the name, and the `if` decides
-  whether to load it.
-- If no folder matches, the loop ends and it raises `TopLevelLookupException`, which is exactly what the test expects.
+**Understand the code (show how you know):** I've never seen `get_template`, so I read it top to bottom while paused,
+and click into anything I don't recognise:
+| I read / click / see | So I know |
+|---|---|
+| Its docstring: *"Return a `Template` object corresponding to the given `uri`"* | Its job: turn a name like `"/subdir"` into a template |
+| `try:` → `return self._collection[uri]` → `except KeyError:` | First it looks the name up in `self._collection`. Only if that raises `KeyError` does it run the code below. **That's the `KeyError: '/subdir'` from the traceback (`lookup.py:247`):** the lookup failing, not the bug |
+| I don't know what `_collection` is, so Cmd+click it. It opens `__init__`: `self._collection = {}`, or `util.LRUCache(collection_size)` when a size is given | It's a dict. Cmd+click `LRUCache`: *"stores a limited number of items, discarding lesser used items"*. So it's some kind of store |
+| What goes into it? Cmd+click `_load` on the `return` line: `self._collection[uri] = template = Template(...)` | After building a template, `_load` saves it under its name. **So `_collection` is a cache of loaded templates**, and the `KeyError` was a cache miss: nobody has loaded `/subdir` yet |
+| Back in `get_template`: `u = re.sub(r'^\/+', '', uri)`, and VARIABLES → `u` | It strips the leading `/`: `"/subdir"` becomes `'subdir'` |
+| `for dir in self.directories:`, and VARIABLES → `self` → `directories` | It searches a list of folders, in order. Here there's one: `.../test/templates` |
+| `srcfile = posixpath.normpath(posixpath.join(dir, u))`, and VARIABLES → `srcfile` | The path is folder + name: `.../test/templates/subdir` |
+| `if os.path.exists(srcfile): return self._load(srcfile, uri)` | If something is at that path, load it and stop. Otherwise go to the next folder |
+| After the loop: `raise exceptions.TopLevelLookupException("Cant locate template for uri ...")` | If no folder matches, it raises "not found". **That's the exception the test expects** |
 
-So this `if` is the only gate between "search the next folder" and "load this path".
+So this `if` is the only gate between "try the next folder" and "load this path".
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -138,9 +144,13 @@ searching the second directory?
 1. Cmd+click the test's line in its traceback, and read it. It asks for `/foo.html`.
 2. Keep the same red dot. **Right-click the ▶ next to `def test_multi_directory_lookup_with_conflicting_names` → Debug Test**.
 
-**What this code does here:** this lookup has **two** folders in `self.directories` (VARIABLES → `self` →
-`directories`). The `for` loop is meant to try them **in order** and load the first match. So the first folder
-should only "win" if it really holds a template.
+**Understand the code (show how you know):**
+| I read / click / see | So I know |
+|---|---|
+| The test builds its own `TemplateLookup(directories=[...subdir, ...othersubdir])`, with comments: *"Contains the directory `foo.html`"* and *"Contains the template file `foo.html`"* | Two folders. The first has a **folder** called `foo.html`, and the second has the real **file** |
+| The test's docstring: *"a directory with the same name as the template does not result in a lookup failure when a template with the same name exists in another lookup directory"* | The spec: skip the folder, and find the file in the second directory |
+| VARIABLES → `self` → `directories` at the red dot | Both folders are there, `subdir` first |
+| The `for dir in self.directories:` loop I read in Pause 1 | It tries them in order and returns on the first match. So the first folder should only "win" if it really holds a template |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -158,15 +168,15 @@ should only "win" if it really holds a template.
 
 ### How the code works (what the investigation taught us)
 **The path:**
-1. **`TemplateLookup`** holds a list of folders to search (`directories`) and a cache of templates it has already
-   loaded (`_collection`). Learned from its docstring: *"locates template source files from the local filesystem"*.
-2. **`get_template(uri)`** checks the cache. On a miss it searches each folder in order, joining folder + name into
-   `srcfile` (Pause 1).
+1. **`TemplateLookup`** holds a list of folders to search (`directories`, seen in VARIABLES) and a cache of templates
+   it has already loaded (`_collection`: Cmd+clicked in Pause 1, and `_load` stores into it).
+2. **`get_template(uri)`** checks the cache. On a miss (the `KeyError` in the traceback) it searches each folder in
+   order, joining folder + name into `srcfile` (read and checked in VARIABLES in Pause 1).
 3. **The `if` on `srcfile`** decides "is there a template here?". If yes, it calls `_load`. If not, it moves to the next
-   folder. If no folder matches, it raises `TopLevelLookupException` ("not found").
-4. **`_load(filename, uri)`** builds a `Template` from that path and caches it.
-5. **`Template` → `_compile_from_file` → `util.read_file` → `open(path)`** reads the file's text, so it can be compiled.
-   These just open whatever path they're given. They don't decide anything (Step 1).
+   folder. If no folder matches, it raises `TopLevelLookupException` ("not found"), the `raise` after the loop.
+4. **`_load(filename, uri)`** builds a `Template` from that path and saves it in `_collection` (Cmd+clicked in Pause 1).
+5. **`Template` → `_compile_from_file` → `open(path)`** are the traceback frames below `_load`. They just open whatever
+   path they're given. They don't decide anything (Step 1).
 
 **What should happen for these tests:**
 - `"/subdir"`: no folder contains a *file* called `subdir`, so every folder is skipped and it ends in
@@ -285,10 +295,16 @@ I go looking for who wrote it.
 3. In `test/test_template.py`, **right-click the ▶ next to `def test_commented_blank_control_1` → Debug Test**.
    No condition is needed: this test compiles just one template.
 
-**What this code does:** read up from the red dot in `_compile_text`. `source, lexer = _compile(template, text, ...)`
-turns the template text into a string of **Python source**, and then `compile(source, cid, 'exec')` (Python's
-built-in) turns that string into runnable code. So a Mako template is really a little Python program that Mako writes
-for you, and this line is where Python first reads it.
+**Understand the code (show how you know):** I'm in `_compile_text`, and I read the lines around the red dot:
+| I read / click / see | So I know |
+|---|---|
+| VARIABLES → `text` | The input is my 5-line template, `% if True:` / `## comment` / `% endif` |
+| Read up: `source, lexer = _compile(template, text, ...)` | `source` is **made from** `text` by `_compile` |
+| The red-dot line: `code = compile(source, cid, 'exec')`. Hovering `compile` shows Python's built-in, not a Mako function | Python's built-in turns a string of Python source code into runnable code |
+| Two lines down: `exec(code, module.__dict__, module.__dict__)` | Then it runs that code as a module |
+
+So Mako turns a template into a **Python program**, and this line is where Python first reads it. That explains the
+"line 22 of `memory:0x...`" in the error: it's the line number in the generated program, not in my template.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -330,15 +346,16 @@ writer, and the decision about `pass` will be right there.
    - **Why that text:** it's copied from the `print(source)` output.
 7. Remove the Pause 1 red dot and restart (Cmd+Shift+F5).
 
-**What this code does:**
-- `_compile` does two steps. `lexer.parse()` reads the template into a **parse tree**: one node per piece, such as
-  text, `% if` lines (`ControlLine`), and `## comments` (`Comment`). Then `codegen.compile(node, ...)` walks that tree
-  and writes Python.
-- `PythonPrinter.writeline` is the pen. Its docstring says it prints a line *"indenting it according to the current
-  indent level"*, and it *"adjusts the indentation counter according to the content of the line"*. So a line ending in
-  `:` makes the next lines indented, and closing a block makes them unindented.
+**Understand the code (show how you know):** what I learned from the clicks in "Get there":
+| I read / click / see | So I know |
+|---|---|
+| In `_compile`: `node = lexer.parse()`, then `source = codegen.compile(node, ...)` | Two steps: turn the template into `node`, then turn `node` into Python |
+| Cmd+click `compile` → `codegen.py`. Its docstring: *"Generate module source code given a parsetree node"* | `node` is a **parse tree** (the template split into pieces), and `codegen` writes Python from it |
+| Cmd+click `PythonPrinter` → `pygen.py`: *"utilities for generating and formatting literal Python code"* | The printer is what actually writes the Python text |
+| `writeline`'s docstring: *"print a line of python, indenting it according to the current indent level … also adjusts the indentation counter"* | Every generated line goes through `writeline`, and it handles the indentation |
+| Scroll down inside `writeline`: the comment *"see if this line should increase the indentation level"* above `if re.search(r":[ \t]*(?:#.*)?$", line):` | A line ending in `:` (like `if True:`) indents the lines after it. So the next line written is meant to be its body |
 
-That's why it matters who writes `if True:`: whoever writes it is also responsible for its body.
+So whoever writes `if True:` is responsible for making sure something goes under it.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -373,13 +390,15 @@ the decision I care about."
 
 **Get there:** click left of the `if (not children or` line (it's in the frame on screen, red dot), then F5.
 
-**What this code does:** read `visitControlLine` from the top.
-- It handles every `%` line. If the node is an **end** line (`node.isend`, e.g. `% endif`), it writes
-  `writeline(None)`, which writes no text and just closes the block (unindents).
-- Otherwise it writes the line's text (`if True:`), then gets `children = node.get_children()`, the nodes **inside**
-  this block.
-- The comment above the `if` says when to add `pass`: when a block has *"nothing but its own ternary and end control
-  lines"*. Ternary means `else`/`elif`. In other words, when nothing inside the block will produce Python.
+**Understand the code (show how you know):** I read `visitControlLine` from the top, in the frame on screen:
+| I read / click / see | So I know |
+|---|---|
+| Its name, and VARIABLES → `node`. Cmd+click `ControlLine`: *"defines a control line, a line-oriented python line or end tag. e.g. `% if foo:` … `% endif`"* | It handles each `%` line of the template. `node` is the `% if True:` line |
+| `if node.isend:` → `self.printer.writeline(None)` | An **end** line (`% endif`) writes `None`. In `writeline` (read in Pause 2), `None` lowers the indent and then hits `if line is None: return`. So `% endif` writes nothing, and only closes the block |
+| `else:` → `self.printer.writeline(text)` | Every other `%` line writes its own text. That's where `if True:` came from in Pause 2 |
+| `children = node.get_children()`. Cmd+click `get_children`: `return self.nodes` | The nodes **inside** this block |
+| The comment above the `if`: *"insert a pass: … a primary control line with nothing but its own ternary and end control lines"* | It adds `pass` when the block contains only control lines |
+| I don't know "ternary" here, so Cmd+click `is_ternary` (used in the condition). It returns true for `else`/`elif` after `if`, `except`/`finally` after `try` | "Ternary" means the in-between lines like `else`. So the rule is: add `pass` when nothing inside the block writes real Python |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -401,7 +420,8 @@ rule, even though a comment generates no code.
 1. **`Template(text)`** compiles the template once, when it's created (the `__init__` frame in the traceback).
 2. **`_compile`** (Cmd+clicked in Pause 2) turns template text into Python source in two steps:
    - `lexer.parse()` turns the text into a **parse tree** of nodes. For this test, `% if True:` becomes a
-     `ControlLine`, and its children are a `Comment` (`## comment`) and a `ControlLine` for `% endif`.
+     `ControlLine`, and its children are a `Comment` (`## comment`) and a `ControlLine` for `% endif` (seen in
+     VARIABLES in Pause 3).
    - `codegen.compile(...)` walks the tree and writes Python. Its docstring: *"Generate module source code given a
      parsetree node"*.
 3. **`visitControlLine`** (found with the `writeline` breakpoint, Pause 2) handles each `%` line. It writes `if True:`,
@@ -549,9 +569,12 @@ Checking the middle means I only have to dig into one half.
    - **Why that text:** copied from the `if` right above the line.
 3. In `test/test_ast.py`, **right-click the ▶ next to `def test_expr_generate` → Debug Test**.
 
-**What this code does:** the test is a **round trip**. It takes a line of Python (`code`), turns it into a tree
-(`astnode`), turns the tree back into text (`newcode`), and checks that it got the same text back. Each node in the
-tree is an object for one piece of the code. A `Lambda` node, for example, has an `args` field holding its parameters.
+**Understand the code (show how you know):**
+| I read / click / see | So I know |
+|---|---|
+| The test's docstring (Step 2): *"test the round trip of expressions to AST back to python source"* | It's a **round trip**: code → tree → code, and the result should match the input |
+| The three lines above the red dot: `astnode = parse(code)`, `newcode = ExpressionGenerator(astnode).value()`, `eq_(code, newcode)` | `code` is the input, `astnode` is the tree, `newcode` is the text rebuilt from the tree |
+| VARIABLES → expand `astnode` | The tree is nested objects, with fields like `body`, `value` and `args`. Each object stands for one piece of the code |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -581,10 +604,14 @@ tree is an object for one piece of the code. A `Lambda` node, for example, has a
    - **Why that text:** it's what appears in the output just before the missing names.
 4. Remove the test's red dot, stop (Shift+F5), and Debug Test again on `test_expr_generate`.
 
-**What this code does:** `ExpressionGenerator.__init__` calls `self.generator.visit(astnode)`, which walks the tree
-from the top. `SourceGenerator` is a `NodeVisitor`: as it reaches each node, it writes that node's text with `write`,
-and `write` appends it to the `self.result` list. When the walk is done, `value()` joins the list into the final string.
-So the output is built piece by piece, in order.
+**Understand the code (show how you know):** what the clicks in "Get there" taught me:
+| I read / click / see | So I know |
+|---|---|
+| `ExpressionGenerator.__init__`: `self.generator = _ast_util.SourceGenerator(' ' * 4)`, then `self.generator.visit(astnode)` | Creating it walks the whole tree straight away |
+| Its `value()`: `return ''.join(self.generator.result)` | The output is a list of pieces, joined at the end |
+| `class SourceGenerator(NodeVisitor)`, docstring: *"transform a well formed syntax tree into python sourcecode"* | This is the tree → code half |
+| `SourceGenerator.__init__`: `self.result = []`. `write(self, x)` ends with `self.result.append(x)` | `write` adds one piece to `result`, and `value()` only joins `result`. So **every piece of output goes through `write`** |
+| Cmd+click `NodeVisitor`: *"Walks the abstract syntax tree and call visitor functions for every node found"* | `visit` walks the tree and calls some function for each node. (Which function exactly, I'll learn in Pause 4) |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -612,15 +639,16 @@ Click the **`visit_Lambda`** frame. It writes `'lambda '`, then calls **`self.si
 3. F10 until the yellow line is on `self.signature(node.args)`, then F11 (into it).
 4. F10 until the yellow line is on **`self.visit(arg)`** (after `write_comma()`).
 
-**What this code does:** `signature(node)` writes a parameter list. Read its loop:
-- `for arg, default in zip(node.args, padding + node.defaults):` goes through each parameter, with its default value if
-  it has one.
-- `write_comma()` writes `, ` before every parameter except the first.
-- `self.visit(arg)` is supposed to write the parameter's name.
-- If there's a default, it writes `=` and the default.
-- After the loop it handles `*args` and `**kw` separately, with `self.write('*' + ...)`.
+**Understand the code (show how you know):** I read `signature` while paused in it:
+| I read / click / see | So I know |
+|---|---|
+| `for arg, default in zip(node.args, padding + node.defaults):` | It goes through each parameter, paired with its default value (`padding` is `None`s for the ones without a default) |
+| `write_comma()`, defined at the top: it writes `', '` only if `want_comma` is already set, otherwise it just sets it | A comma goes before every parameter **except the first**. **That's where the commas in `lambda , :` come from** |
+| `self.visit(arg)` | The only thing in the loop that could write the parameter's name |
+| `if default is not None: self.write('=')` … | Defaults are written after the name |
+| After the loop: `self.write('*' + arg_stringname(node.vararg))` | `*args` and `**kw` are written directly, with `write`, not with `visit` |
 
-So the commas we see in `lambda , :` come from `write_comma()`, and the names should come from `self.visit(arg)`.
+So the commas come from `write_comma()`, and the names have to come from `self.visit(arg)`.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -650,11 +678,13 @@ def visit(self, node):
 ```
 F10 once.
 
-**What this code does:** this is how the visitor picks what to do for each node. `get_visitor` looks up a method
-named `visit_` + the node's class name. If there is one, `visit` calls it. If not, `visit` calls `generic_visit`,
-the fallback. Scroll up to `class NodeVisitor`, whose docstring says exactly this: *"the visitor functions for the
-nodes are `'visit_'` + class name of the node … If no visitor function exists for a node … the `generic_visit` visitor
-is used instead."*
+**Understand the code (show how you know):**
+| I read / click / see | So I know |
+|---|---|
+| `visit`: `f = self.get_visitor(node)`, then `if f is not None: return f(node)`, else `return self.generic_visit(node)` | It looks for a function for this node. If it finds one it calls it, otherwise it falls back to `generic_visit` |
+| Cmd+click `get_visitor`: `method = 'visit_' + node.__class__.__name__`, then `return getattr(self, method, None)` | The function's name is `visit_` + the node's class name. If no such method exists, it returns `None` |
+| Scroll up to `class NodeVisitor`'s docstring: *"the visitor functions for the nodes are `'visit_'` + class name of the node … If no visitor function exists for a node (return value `None`) the `generic_visit` visitor is used instead"* | The docstring confirms the rule: one `visit_<Type>` per node type, with `generic_visit` as the fallback |
+| Cmd+click `generic_visit`: *"Called if no explicit visitor function exists for a node"*. It loops over the node's fields and calls `self.visit(...)` only on values that are `AST` nodes | The fallback **never calls `write`**. It only walks into child nodes |
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
