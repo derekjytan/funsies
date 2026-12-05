@@ -13,7 +13,8 @@ rubric). Each part below covers only **that part**, the way you'd see it in the 
 6. **Test:** your own cases, with the expected output next to each.
 7. **Reference code:** passes the tests, so you can judge the agent's version against it.
 
-> Practise in order. Only scroll to the next part once the current one passes `python3 run_tests.py N`.
+> Practise in order. Only scroll to the next part once your own tests for the current part pass. There's no
+> `run_tests.py` in the real round, so don't rely on it.
 
 ---
 
@@ -133,7 +134,7 @@ q.add_rule("  BLOCK   if   verified_identifier  ")
 print(q.evaluate({"verified_identifier": "yes"}))                 # BLOCK  (spaces, 'if' inside the name)
 ```
 
-### 7. Reference (10/10)
+### 7. Reference
 ```python
 class RuleProcessor:
     def __init__(self):
@@ -308,7 +309,7 @@ print(r.evaluate({"amount": 99.5}), r.evaluate({"amount": "big"}))  # BLOCK ACCE
 ```
 **When a rule fails:** `print(tokenize(...))` on its condition first. Most bugs here are bad tokens.
 
-### 7. Reference (22/22 for Parts 1–2)
+### 7. Reference
 ```python
 OPS = ("=", "!=", ">", "<", ">=", "<=")
 
@@ -502,7 +503,7 @@ print(q.evaluate({"country": "CA", "amount": 50, "card_type": "prepaid", "new_ca
 print(q.evaluate({"merchant": "Toys (R) Us"}))            # BLOCK (parentheses inside quotes)
 ```
 
-### 7. Reference (27/27 for Parts 1–3): the changes
+### 7. Reference: the changes
 ```python
 # tokenize: a new branch before the operator branch, and words stop at parentheses
         elif text[i] in "()":
@@ -630,7 +631,7 @@ print(q.evaluate({"country": "US"}))                     # ACCEPT
 print(q.evaluate({"country": "MX"}))                     # BLOCK
 ```
 
-### 7. Reference: the whole file (35/35 for Parts 1–4)
+### 7. Reference: the whole file
 ```python
 OPS = ("=", "!=", ">", "<", ">=", "<=")
 

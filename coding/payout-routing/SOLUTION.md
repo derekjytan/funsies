@@ -13,7 +13,8 @@ rubric). Each part below covers only **that part**, the way you'd see it in the 
 6. **Test:** your own cases, with the expected output next to each.
 7. **Reference code:** passes the tests, so you can judge the agent's version against it.
 
-> Practise in order. Only scroll to the next part once the current one passes `python3 run_tests.py N`.
+> Practise in order. Only scroll to the next part once your own tests for the current part pass. There's no
+> `run_tests.py` in the real round, so don't rely on it.
 
 ---
 
@@ -126,7 +127,7 @@ print(route_payouts({"US": {"USD": ["chase", "citi"]}}, {"chase": False, "citi":
 # [None]   everyone down
 ```
 
-### 7. Reference (11/11)
+### 7. Reference
 ```python
 def route_payouts(routing_tree, availability, payouts):
     counts = {}  # (country, currency) -> {partner: payouts sent on that route}
@@ -237,7 +238,7 @@ def route_payouts(routing_tree, availability, payouts, split_config=None):
 ### 5. Check the agent's output
 | If you see | Problem | Say |
 |---|---|---|
-| `100 * count / total - target` with no tolerance | Equal deviations come out slightly different, so ties break wrong (checked: fails 3 of this part's tests) | "Compare exactly: multiply through by total." |
+| `100 * count / total - target` with no tolerance | Equal deviations come out slightly different, so ties can break the wrong way | "Compare exactly: multiply through by total." |
 | The sum only covers **eligible** partners | A down partner's target must still count | "The sum is over everyone in the split config." |
 | A down partner's % spread over the others | The spec says not to | "It keeps its target." |
 | `total` without the +1 | The spec says including this payout | "Total includes the simulated payout." |
@@ -254,7 +255,7 @@ print(route_payouts(gb, {}, ten[:4], {}))
 # ['barclays', 'hsbc', 'barclays', 'hsbc']   empty split_config = the old behaviour
 ```
 
-### 7. Reference (20/20 for Parts 1–2)
+### 7. Reference
 ```python
 def route_payouts(routing_tree, availability, payouts, split_config=None):
     counts = {}  # (country, currency) -> {partner: payouts sent on that route}
@@ -368,7 +369,7 @@ Nothing to add. The signature is the same as before, and the change is inside th
 ### 5. Check the agent's output
 | If you see | Problem | Say |
 |---|---|---|
-| `/ total` anywhere | `ZeroDivisionError` when the total is 0 (checked: a share-based version crashes on this part's tests) | "No division. Use the integer form the spec gives." |
+| `/ total` anywhere | `ZeroDivisionError` when the total is 0 (the spec's Sample 1 hits a total of 0 on its 3rd payout) | "No division. Use the integer form the spec gives." |
 | `if total == 0:` as a special case | Patches a symptom. The integer form needs no special case | "With target volumes, zero just works." |
 | Split routes still use counts | They must balance amounts now | "Split routes use net volume." |
 | Unsplit routes switched to volumes | The spec says they still go by count | "Only split routes change." |
@@ -383,7 +384,7 @@ print(route_payouts(gb, {}, pays, split))
 # ['hsbc', 'barclays', 'hsbc', 'hsbc']   the third payout makes the total 0 and must not crash
 ```
 
-### 7. Reference (28/28 for Parts 1–3)
+### 7. Reference
 ```python
 def route_payouts(routing_tree, availability, payouts, split_config=None):
     counts = {}   # (country, currency) -> {partner: payouts sent}   (unsplit routes)

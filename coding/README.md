@@ -79,7 +79,7 @@ Both, in this order. **You lead the design, and the agent is a partner you check
 
    Say what you find.
 7. **Test.** Add a small `if __name__ == "__main__":` block with the spec's example plus your own edge cases, with
-   the expected output written next to each. Run it, then run the provided tests.
+   the expected output written next to each, and run it. These are your only tests: nothing is provided.
 8. **Debug systematically.** When something fails:
    1. Read the failing input.
    2. Say what you expected and why.
@@ -99,7 +99,8 @@ Both, in this order. **You lead the design, and the agent is a partner you check
 - "Let me add a test for the missing-field case before I trust this."
 
 ## Practising here
-- The tests run with `python3 run_tests.py N` for Parts 1..N. Only open `parts/partN.md` once the previous part passes.
+- Ignore `run_tests.py` in both folders. It isn't given in the real round, so practise with your own tests only.
+  Only open `parts/partN.md` once your own tests for the previous part pass.
 - `payout-routing/CLAUDE.md` makes Claude act like the in-editor assistant: it reads only what you name, does exactly
   what you ask, and keeps replies short. Practise by driving it, and don't let it solve the problem for you.
 - Each `SOLUTION.md` covers one part at a time, with no mention of later parts: confirming the problem (in your
