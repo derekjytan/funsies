@@ -11,6 +11,8 @@ The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
+- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
+  before **The bug, explained** and **The fix, explained**
 
 > `INTERVIEWDB_STRIPE_BUG_SQUASH_ROUND_QUESTIONS.txt` only says more questions exist on InterviewDB. There are no instructions in it.
 > Full run: `test/base` + `test/sql` + `test/orm` gave 2 failed / 17,246 passed (~75s). Everything else gave 21 failed / 5,575 passed (~6.5 min).
@@ -83,6 +85,15 @@ all go away, and one doesn't. I want to know **which** one is left, because that
    **Why here:** it's the moment the test checks, so cleanup has already happened.
 2. **Right-click the ▶ next to `def test_class_cleanout` → Debug Test**.
 
+**What this code does:** read the test from the top while paused.
+- `_registries` is a module-level `set` that holds every tracking object ("marker") the class registry creates
+  (Cmd+click it: `_registries: Set[...] = set()`).
+- `_add_class("Foo", f1, base._class_registry)` registers a class called `Foo` from module `foo.bar`, so it can later be
+  found by name (`"Foo"`) or by module path (`"foo.bar.Foo"`, `"bar.Foo"`).
+- The first `eq_` says that creates 6 markers.
+- `del f1` + `gc_collect()` deletes the class and runs the garbage collector, and the last `eq_` says every marker
+  should then be gone. So the registry must **clean up after itself** when a class disappears.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -129,6 +140,16 @@ removed itself. It's also the only one without a parent. That's suspicious."
    - **Why that text:** it's the thing that's special about the leftover (Pause 1), so the breakpoint stops only for the root.
 5. Restart (Cmd+Shift+F5), which reruns the same single test.
 
+**What this code does:** this is how cleanup travels **up** the tree of markers.
+- A `_MultipleClassMarker` holds **weak references** to the classes (`weakref.ref(item, self._remove_item)` in its
+  `__init__`). A weak reference doesn't keep the class alive, and when the class is garbage collected, Python calls
+  `_remove_item` for you.
+- `_MultipleClassMarker._remove_item` drops the dead class. If it's now empty, it discards itself from `_registries`
+  and calls `on_remove`. Cmd+click where it's created, in `_ModuleMarker.add_class`:
+  `on_remove=lambda: self._remove_item(name)`. So it tells the module marker that holds it.
+- `_ModuleMarker._remove_item(name)` (where we are) removes that entry. If it's now empty, it should remove itself
+  and tell **its** parent, and so on up to the root.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -145,6 +166,35 @@ whenever it's empty.
 
 **Say:** "This is the decision line. The `parent is not None` check should only guard the call to the parent, not the discard."
 
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`_add_class("Foo", cls, registry)`** registers the class by name, and also under a tree of **module markers**, so it
+   can be found by partial paths. For module `foo.bar` it builds (checked by printing `_registries` after the call):
+   ```
+   root '_sa_module_registry'  (parent None)
+   ├── foo
+   │   └── bar ── Foo  (_MultipleClassMarker)
+   └── bar     ── Foo  (_MultipleClassMarker)      ← so "bar.Foo" works too
+   ```
+   That's 4 `_ModuleMarker`s + 2 `_MultipleClassMarker`s = **6**, and every one adds itself to `_registries` in
+   `__init__` (Pause 1).
+2. **`_MultipleClassMarker`** holds the class through a **weak reference** with a callback. When the class is garbage
+   collected, Python calls its `_remove_item`. That marker is now empty, so it discards itself from `_registries` and
+   calls `on_remove`, which tells the module marker that holds it (Pause 2).
+3. **`_ModuleMarker._remove_item(name)`** removes that child. If the module marker is now empty, it removes itself
+   from `_registries` and tells its parent. This repeats up the tree: `bar` → `foo` → root (Pause 2).
+
+**What should happen for this test:** after `del f1` + `gc_collect()`, cleanup goes from the bottom up. Both class
+markers empty, both `bar`s empty, `foo` empties, and finally the root empties. All 6 leave `_registries`, so the count is 0.
+
+**Where it goes off:** step 3, at the very **top**. The root is the only marker with no parent, and the `if` that guards
+"remove myself" also requires a parent. So the root empties but never removes itself, and 1 is left.
+
+**Say:** "Adding a class builds a small tree of markers, from the root through each module name down to the class, and
+every marker is tracked in `_registries`. The class is held by a weak reference, so when it's garbage collected the
+bottom marker is told. Each marker that becomes empty removes itself and tells its parent, so cleanup runs up the tree
+to the root."
+
 ### The bug, explained
 **In one sentence:** when a module marker becomes empty it's supposed to remove itself from `_registries` and tell its
 parent. But both steps sit behind one `if` that also requires a parent, so the **root** marker (which has no parent)
@@ -154,7 +204,7 @@ never removes itself.
 1. **Symptom:** `assert 1 == 0`. After the class is deleted and garbage collected, one tracking object is still in `_registries`.
 2. **Step 2:** adding one class (`foo.bar.Foo`) creates **6** markers:
    - 2 `_MultipleClassMarker`s for `Foo`
-   - `_ModuleMarker`s for `foo` and `bar`
+   - `_ModuleMarker`s for `foo`, `bar` under `foo`, and a second `bar` directly under the root
    - the root `_ModuleMarker` `'_sa_module_registry'`
 
    When the class goes away, they should all go.
@@ -203,7 +253,7 @@ if not self.contents:                          # am I empty?
 **Before vs after:**
 | marker | before | after |
 |---|---|---|
-| `foo`, `bar` (have parents) | discarded, parent told | same |
+| `foo`, both `bar`s (have parents) | discarded, parent told | same |
 | root `_sa_module_registry` (`parent = None`) | **left in `_registries`** ❌ | discarded ✅ |
 | `len(_registries)` after gc | `1` | `0` |
 
@@ -272,6 +322,14 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
    - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
 3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
 
+**What this code does:** when it stops, click the `visit_BIGINT` frame in the CALL STACK.
+- SQLAlchemy turns a type object into SQL text with a **type compiler**. It has one `visit_<TYPE>` method per type,
+  picked by the type's name, the same visitor idea as `visit_` + class name elsewhere.
+- `visit_BIGINT` builds the base text, `"BIGINT(4)"` from `display_width`, and hands it to `_extend_numeric(type_, spec)`.
+- `_extend_numeric`'s docstring: *"Extend a numeric-type declaration with MySQL specific extensions"*. It starts from
+  `spec`, adds a word for each MySQL-only flag that's set, and returns the result. (`_mysql_type` just checks that
+  it's a MySQL type, which can have these flags.)
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -287,6 +345,25 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
 
 **Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
 unsigned. That's the bug."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`mysql.BIGINT(4, unsigned=True)`** creates a type object that stores its options: `display_width = 4`,
+   `unsigned = True`, `zerofill = False` (seen in VARIABLES, Pause 1).
+2. **`assert_compile(type_inst, res)`** compiles the type with the MySQL dialect and compares the text (Step 2, Call Stack).
+3. **The MySQL type compiler** calls `visit_BIGINT` (one `visit_<TYPE>` per type). It writes the base text, `BIGINT(4)`.
+4. **`_extend_numeric(type_, spec)`** is the shared helper every numeric `visit_<TYPE>` calls. It appends the MySQL-only
+   modifier words for the flags that are set, and returns the full text (Pause 1).
+
+**What should happen for this test:** step 4 sees `unsigned = True` and appends ` UNSIGNED`, giving `BIGINT(4) UNSIGNED`.
+With `zerofill` too, it gives `BIGINT(4) UNSIGNED ZEROFILL`.
+
+**Where it goes off:** step 4 only has a check for `zerofill`. The `unsigned` flag is stored correctly in step 1, but
+nothing ever reads it.
+
+**Say:** "A MySQL type object stores its options as attributes. The type compiler has one `visit_` method per type that
+writes the base name, like `BIGINT(4)`, and then all the numeric ones call `_extend_numeric` to append the modifier words.
+So if a modifier is missing for every numeric type, `_extend_numeric` is the one place to look."
 
 ### The bug, explained
 **In one sentence:** `_extend_numeric`, the function that adds MySQL's numeric modifiers to the type's DDL, only

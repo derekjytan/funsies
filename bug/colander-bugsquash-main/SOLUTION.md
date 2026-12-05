@@ -7,6 +7,8 @@ and why the fix works. The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
+- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
+  before **The bug, explained** and **The fix, explained**
 
 ## Setup (interview: a fresh clone opened on its own)
 ```bash
@@ -102,6 +104,15 @@ exception already had? That tells me whether to fix `asdict` or look further bac
 4. In `tests/test_colander.py`, **right-click the ▶ next to `def test_validator_returns_none` → Debug Test**.
    No condition is needed: other tests use `asdict` too, but only this one runs.
 
+**What this code does:** `asdict` turns an error (an `Invalid` exception, which may have child errors) into a dict of
+`{field name: "message; message"}`. Read it top to bottom:
+- `for path in self.paths():` goes through each chain of errors from the top error down to a leaf. Here there are no
+  children, so there's one path: just this error.
+- `for exc in path:` collects every message on that chain into `msgs` (`msgs.extend(exc.messages())`) and builds the
+  key (`node1`).
+- `interpolate(msgs)` fills in any translation placeholders. Plain strings go through unchanged.
+- `separator.join(msgs)` glues the messages into one string with `'; '`. That's why every item must be a string.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -160,6 +171,12 @@ anymore (it already returned), so I go back to the test and follow where `exc` c
    the same single test.
    It stops here before `asdict` ever runs.
 
+**What this code does:** `All` is a validator made of other validators. `__call__` runs **every** child validator,
+not stopping at the first failure. Each failure is an `Invalid` caught into `excs`. If any failed, it builds **one**
+combined `Invalid` whose message is a list of the children's messages, copies over their child errors
+(`exc.children.extend(e.children)`), and raises that. So this line decides what the combined message looks like, and
+`asdict` later joins it.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -174,6 +191,30 @@ the Nones and flattens the lists.
 **Next question (the fix):** swap `.msg` for `messages()` on this line.
 
 **Say:** "This is where the list is created. It takes raw `.msg`. Using `messages()` drops the None and unpacks the lists."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **A validator** is any callable `validator(node, value)`. It returns nothing if the value is OK, and raises
+   `colander.Invalid(node, msg)` if not. The test's `DummyValidatorWithMsgNone` raises with `msg=None`, meaning
+   "failed, but no message".
+2. **`Invalid`** is the error object. `.msg` is exactly what was passed in: a string, `None`, or a **list** (when it came
+   from `All`). `messages()` turns that raw `.msg` into a list of messages: list → as-is, `None` → `[]`, string →
+   `[string]`. Read its docstring in Pause 1.
+3. **`All.__call__`** (Pause 2) runs every child validator, collects their `Invalid`s, and raises one combined
+   `Invalid` whose `.msg` is a list built from the children. When `All`s are nested, the inner `All`'s combined error
+   becomes one of the outer `All`'s children.
+4. **`asdict()`** (Pause 1) walks the error tree, collects messages with `messages()`, and joins them with `'; '` into
+   one string per field.
+
+**What should happen for this test:** `All` combines `'validator1'`, no message, `'validator3'`, no message into
+`['validator1', 'validator3']`, and `asdict` joins that into `'validator1; validator3'`.
+
+**Where it goes off:** step 3. `All` builds its list from raw `.msg` instead of `messages()`, so `None` (and, when
+nested, a whole inner list) goes into the list. `asdict` in step 4 is just the first code that needs plain strings.
+
+**Say:** "Validators raise `Invalid` with a raw `msg`, which can be a string, `None`, or a list. `All` runs all its
+validators and combines their errors into one `Invalid`, and `asdict` later joins the combined messages into a string.
+There's a helper, `messages()`, that turns a raw msg into a clean list. `asdict` uses it, but `All` doesn't."
 
 ### The bug, explained
 **In one sentence:** `All` builds its combined error message from each child's **raw** `.msg`, so a `None`
@@ -287,6 +328,14 @@ should match. So I'll follow both calls and see where their paths split."
    `return self._impl(node, appstruct, callback, accept_scalar)` and F11.
 5. In `_impl`, F10 down to `for num, subval in enumerate(value):`.
 
+**What this code does:** say each layer as you step through it.
+- **`SchemaNode.serialize`** is the node level. If the value is `null` ("no value"), it swaps in the node's `default`,
+  then hands the value to its **type** (`self.typ.serialize`).
+- **`Sequence.serialize`** is the type level for a list. It returns `null` for `null`, otherwise it calls `_impl`.
+- **`_impl`** does the work for each item. A sequence schema has **one** child node describing every item
+  (`subnode = node.children[0]`). The loop calls `callback(subnode, subval)` for each item and collects the results in
+  `result`.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -311,6 +360,10 @@ should match. So I'll follow both calls and see where their paths split."
 3. F10 into the loop and F11 into `callback(subnode, subval)`. `callback` is `subnode.serialize(subappstruct)`, defined
    in `Sequence.serialize`. F11 again into `SchemaNode.serialize`.
 
+**What this code does:** `callback` sends each item back through `SchemaNode.serialize`, this time on the **item**
+node (`item = colander.SchemaNode(colander.String(), default="abc")`). So the same "null → default" rule from Pause 1
+runs again, once per item, using the item's default.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -325,6 +378,26 @@ stepped through in both calls. It already special-cases `null` in its first line
 
 **Say:** "The default only gets applied per item, when the item is null. An empty list has no items, so it never
 gets one. The fix belongs in `Sequence.serialize`, next to the existing null check."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`MySchema`** is a `SequenceSchema`: a list where every item is described by one child node, `item`, which is a
+   `String` with `default="abc"` (Step 2).
+2. **`SchemaNode.serialize(appstruct)`** is the entry point for any node. If the value is `null`, it uses the node's
+   `default`. Then it passes the value to the node's type (Pause 1).
+3. **`Sequence.serialize`** is the list type. It returns `null` for `null`, and otherwise passes the list to `_impl`.
+4. **`_impl`** loops over the items. For each one it calls `callback`, which calls the **item** node's
+   `SchemaNode.serialize`, so step 2 runs again for each item. There a `null` item becomes `'abc'` (Pause 2).
+
+**What should happen for this test:** the test's rule is *"Empty lists should apply defaults just like lists with null
+values"*. So `serialize([])` should come out the same as `serialize([null])`, which is `['abc']`.
+
+**Where it goes off:** step 4. Defaults are only applied **per item**, inside the loop. `[]` has no items, so the loop
+body never runs and the default is never looked at.
+
+**Say:** "Serializing goes node → type → each item. The node level swaps `null` for the default, and a sequence calls
+that again for each item, so each null item gets the item's default. Defaults only ever happen per item, so an empty
+list never gets one."
 
 ### The bug, explained
 **In one sentence:** the item's default is only applied **to each item** in the list, so an empty list (no items)

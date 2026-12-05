@@ -27,8 +27,33 @@ live (what to read, what to try first, what the real output was, the code, and w
 | best-deal-in-town-main | [SOLUTION.md](best-deal-in-town-main/SOLUTION.md) | All part titles known (README table); Parts 1–2 written, 3–4 approach only; not run (no token) |
 | best-deal-in-town | [SOLUTION.md](best-deal-in-town/SOLUTION.md) | Newer copy of the same repo; only Part 1 confirmed; later parts guessed; not run (no token) |
 
+## ⚠️ The code file starts blank
+
+In the interview you get the prompt, the docs and the data. **No starter code**: no `BASE_URL`,
+no token variable, no session, no imports. Even if a practice copy here has a starter, the guides
+assume it doesn't. Write the top of the file yourself, and say where each value came from:
+
+```python
+import os
+import requests
+
+BASE_URL = "..."                     # copied from the README / API doc / issue: say which
+TOKEN = os.environ["..._TOKEN"]      # the env var the README tells you to export (or the token the interviewer pastes)
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}   # the API doc says every request needs this header
+
+response = requests.get(BASE_URL + "/...", headers=HEADERS)   # pass headers=HEADERS on every call
+```
+Then make **one** request and print the status code (and the body) before Part 1. That proves
+the URL and the token work, and shows you the real response shape.
+
+**Say:** "The file's empty, so I'll set up the base URL and auth from the API doc, then make one
+request to check the token before I build anything."
+
+Add other imports (`json`, `csv`, `time`, …) when a part first needs them.
+
 ## The flow for every part
 
+0. **Before Part 1: write the top of the file** (see above) and check it with one request.
 1. **Understand.** Read the prompt and open the data file or API docs. Say back what the
    input is, what the output should be, and what's ambiguous. Ask the interviewer about anything ambiguous.
 2. **Plan out loud.** A few steps: load → loop → do the thing → print/check.

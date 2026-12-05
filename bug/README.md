@@ -105,6 +105,9 @@ Each pause in every SOLUTION.md, and every pause an agent guides the user throug
 **Get there:** numbered physical steps. Each one names how you got there (traceback Cmd+click,
   Call Stack frame, Cmd+click a name, stepping, Cmd+F for text on screen). Say why *this* line gets the red dot,
   and where the condition text came from.
+**What this code does:** before reading any values, say in plain words what the function you've landed in
+  is for and what it's doing on the lines around the red dot. Take it from the function name, its docstring,
+  and the lines you can see. This is how you show the interviewer you understand the code, not just the values.
 **Look:** a table, one row per thing you check:
   | I want to know | Look at / type | Why I know to type that | You see |
 **Answer:** the answer to the question.
@@ -127,8 +130,22 @@ Techniques:
   change or **not** change.
 - Step Out (Shift+F11) and look for `(return)` values in VARIABLES.
 
+### Step 3b: Explain how the code works (what the investigation taught you)
+When the last pause reaches the decision line, **stop and tell the story of the code first**: how it normally works
+and what it's supposed to do for this test. The interviewer is grading your understanding as much as the fix. Every
+SOLUTION.md has this section for every bug, right before "The bug, explained":
+
+```
+### How the code works (what the investigation taught us)
+**The path:** numbered, from the test's call down to the decision line. One line per function:
+  what its job is, in plain words, and how you learned it (docstring, stepping, a pause).
+**What should happen for this test:** the same path, with this test's input, if the code were right.
+**Where it goes off:** one line naming the exact step where reality differs. This leads into "The bug, explained".
+**Say:** 2-4 sentences: "Here's how this part of the code works…".
+```
+
 ### Step 4a: State the bug out loud, before touching code
-When the last pause shows the decision line, **stop and explain it** before writing the fix. Every SOLUTION.md has
+After explaining how the code works, **explain the bug** before writing the fix. Every SOLUTION.md has
 this section for every bug, and an agent must walk the user through it:
 
 ```

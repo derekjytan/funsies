@@ -9,6 +9,8 @@ The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
 - every expression says where it came from
 - no Ctrl+G
+- every pause says **what the code there does**, and each bug has **How the code works** (the story of the code path)
+  before **The bug, explained** and **The fix, explained**
 
 ## Setup (interview: a fresh clone opened on its own)
 ⚠️ **Use Python 3.10, not 3.12.** `requirements.txt` pins old packages (Flask 0.10.1, Werkzeug 0.11, pytest-httpbin 0.2).
@@ -82,6 +84,11 @@ resending a file body."
 2. In `tests/test_requests.py`, **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_SEEKABLE` →
    Debug Test**. `send` is used by every test, but only this one runs, so the red dot stops only for it.
 
+**What this code does:** `Session.send(request)` takes a **prepared** request (method, URL, headers and body, all ready
+to go) and `adapter.send` writes it to the network and reads the response. Below the red dot, `send` checks whether
+the response is a redirect and, if so, calls `self.resolve_redirects(...)`. That's the `send` → `resolve_redirects` →
+`send` loop we saw in the traceback.
+
 **Say:** "I'm debugging just this test, so the breakpoint in the shared `send` only stops for the failing case."
 
 ## Pause 2: What's in the request on the first send?
@@ -124,6 +131,11 @@ treats files.
 104  return max(0, total_length - current_position)
 ```
 
+**What this code does:** `prepare_body` is where a `PreparedRequest` gets its body. For a file-like `data` it goes
+into the `is_stream` branch: the body **is** the file object (it'll be read when sent), and `Content-Length` is set from
+`super_len(data)`. `super_len` works out "how many bytes are left to read". It notes the current position with
+`tell()`, jumps to the end with `seek(0, 2)` to get the total, puts the position back, and returns total − current.
+
 **Answer:** `tell()` is the file's current position, and `seek()` moves it. This code is careful to **put the position
 back** after measuring, because a file may be partly read already.
 
@@ -140,6 +152,9 @@ back** after measuring, because a file may be partly read already.
 1. WATCH → **+** → `request.body.tell()`. **Why:** `tell()` is what `super_len` uses to read the position, and it
    only reports, so it's safe. (`read()` would move the position, so never put it in Watch.)
 2. F10 to step over `adapter.send`.
+
+**What this code does:** to send a file body, the adapter **reads** the file, and reading moves the file's position
+forward, just like reading a book moves your bookmark. Nothing in `send` puts it back afterwards.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -188,6 +203,16 @@ never come, until the timeout. That matches the ReadTimeout.
 3. Cmd+click `copy` to open `models.py:315`. Line `321 p.body = self.body` copies the **same file object** across,
    and nothing rewinds it.
 
+**What this code does:** `resolve_redirects` is a loop: `while resp.is_redirect:`. Each time round it:
+- makes a new request by copying the previous one (`req.copy()`)
+- points it at the redirect's URL, and picks the method (`rebuild_method`). A 307 keeps `POST`.
+- clears the body for normal redirects, but **keeps** it for 307/308, which by definition mean "send the same request
+  again, here"
+- fixes up cookies, auth and proxies, then sends it with `self.send(...)`
+
+`copy()` builds a new `PreparedRequest` field by field. Headers and cookies get their own copies
+(`self.headers.copy()`), but the body is just `p.body = self.body`, so both requests share **one** body object.
+
 **Answer:** the redirect reuses the body object as it is. `super_len` carefully seeks back, but nothing does that
 before a resend.
 
@@ -234,6 +259,28 @@ other. `super_len` reads that position and then throws it away.
 body is set, and seek back to it before resending."
 
 ---
+
+## How the code works (what the investigation taught us)
+**The path:**
+1. **`requests.post(url, data=...)`** → `Session.request` builds a `PreparedRequest`, a request with everything
+   ready to send (from the traceback: `api.py:110` → `sessions.py:476`).
+2. **`PreparedRequest.prepare_body`** (Pause 3) sets the body. For a string, the body is the bytes. For a **file**, the
+   body is the file object itself, read later when sending. `Content-Length` comes from `super_len`, which uses
+   `tell()`/`seek()` to count the bytes left from the current position, and then puts the position back.
+3. **`Session.send`** → **`adapter.send`** (Pause 1, 4) sends it. Sending a file body **reads** it, which moves its
+   position to the end.
+4. **`resolve_redirects`** (Pause 6) runs if the response is a redirect. It copies the request (`copy()`, which shares
+   the same body object), keeps the body and `POST` for a 307, and calls `send` again.
+
+**What should happen for this test:** the 307 means "POST the same thing to this other URL". So the second `send`
+should send the same 4 bytes, `test`, and the server echoes them back in `r.json()['data']`.
+
+**Where it goes off:** between steps 3 and 4. The file was read to the end by the first send, and nothing moves it
+back before step 4 sends it again. A **string** body has no position, so the string test passes.
+
+**Say:** "requests prepares a request once. For a file body it keeps the file object and measures its length from the
+current position. Sending reads the file. On a 307, `resolve_redirects` copies the request, keeping the same file
+object as the body, and sends it again. So everything depends on the file being at the right position when it's resent."
 
 ## The bug, explained
 **In one sentence:** when a 307 redirect resends a POST whose body is a file, requests reuses the **same file

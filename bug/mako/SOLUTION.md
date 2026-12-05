@@ -6,6 +6,8 @@ with the bugs put back. It follows the rules in [../README.md](../README.md).
   No Ctrl+G, and no line numbers from memory.
 - **Every pause starts with a question** and says why we're asking it.
 - Every expression says where it came from.
+- Every pause says **what the code there does**, and each bug has **How the code works** (the story of the code
+  path) before **The bug, explained** and **The fix, explained**.
 
 > **State of this folder:** all three fixes are in place (`414 passed`). At each fix site, a `# BUG N` comment
 > keeps the original code. To practise, swap a fix back for the commented-out original.
@@ -99,6 +101,17 @@ found the decision. Everything after it (`_load`, `open`) just does what it's to
 3. In `test/test_lookup.py`, **right-click the ▶ next to `def test_directory_lookup` → Debug Test**. No condition
    is needed, because only this test runs and it calls `get_template` once.
 
+**What this code does:** `get_template(uri)` turns a name like `"/subdir"` into a `Template` object. Read it top to
+bottom while paused:
+- First it tries the cache, `self._collection[uri]`. A miss raises `KeyError`, which is the `KeyError: '/subdir'` we saw
+  in the traceback.
+- In the `except KeyError:` branch it strips the leading `/` (`re.sub(r'^\/+', '', uri)`).
+- Then it **searches**: `for dir in self.directories:` it builds `srcfile` = that folder + the name, and the `if` decides
+  whether to load it.
+- If no folder matches, the loop ends and it raises `TopLevelLookupException`, which is exactly what the test expects.
+
+So this `if` is the only gate between "search the next folder" and "load this path".
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -125,6 +138,10 @@ searching the second directory?
 1. Cmd+click the test's line in its traceback, and read it. It asks for `/foo.html`.
 2. Keep the same red dot. **Right-click the ▶ next to `def test_multi_directory_lookup_with_conflicting_names` → Debug Test**.
 
+**What this code does here:** this lookup has **two** folders in `self.directories` (VARIABLES → `self` →
+`directories`). The `for` loop is meant to try them **in order** and load the first match. So the first folder
+should only "win" if it really holds a template.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -138,6 +155,29 @@ searching the second directory?
 **Next question:** what should the check be? Something that is False for folders.
 
 **Say:** "Same decision line. It crashes on the folder before it ever gets to the second directory."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`TemplateLookup`** holds a list of folders to search (`directories`) and a cache of templates it has already
+   loaded (`_collection`). Learned from its docstring: *"locates template source files from the local filesystem"*.
+2. **`get_template(uri)`** checks the cache. On a miss it searches each folder in order, joining folder + name into
+   `srcfile` (Pause 1).
+3. **The `if` on `srcfile`** decides "is there a template here?". If yes, it calls `_load`. If not, it moves to the next
+   folder. If no folder matches, it raises `TopLevelLookupException` ("not found").
+4. **`_load(filename, uri)`** builds a `Template` from that path and caches it.
+5. **`Template` → `_compile_from_file` → `util.read_file` → `open(path)`** reads the file's text, so it can be compiled.
+   These just open whatever path they're given. They don't decide anything (Step 1).
+
+**What should happen for these tests:**
+- `"/subdir"`: no folder contains a *file* called `subdir`, so every folder is skipped and it ends in
+  `TopLevelLookupException`.
+- `"/foo.html"`: `templates/subdir/foo.html` is a folder, so skip it. `othersubdir/foo.html` is a file, so load that.
+
+**Where it goes off:** step 3. The `if` says "yes" for a folder, so a folder reaches `open()` in step 5.
+
+**Say:** "`get_template` checks its cache, then searches its folders in order. For each one it builds a path and an
+`if` decides whether to load it. Loading ends in `open()`. If nothing matches, it raises 'not found'. So the only
+decision is that `if`, and everything after it just opens what it's given."
 
 ### The bug, explained
 **In one sentence:** `get_template` loads anything that **exists** at the path, and a folder exists. So a folder with
@@ -245,6 +285,11 @@ I go looking for who wrote it.
 3. In `test/test_template.py`, **right-click the ▶ next to `def test_commented_blank_control_1` → Debug Test**.
    No condition is needed: this test compiles just one template.
 
+**What this code does:** read up from the red dot in `_compile_text`. `source, lexer = _compile(template, text, ...)`
+turns the template text into a string of **Python source**, and then `compile(source, cid, 'exec')` (Python's
+built-in) turns that string into runnable code. So a Mako template is really a little Python program that Mako writes
+for you, and this line is where Python first reads it.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -285,6 +330,16 @@ writer, and the decision about `pass` will be right there.
    - **Why that text:** it's copied from the `print(source)` output.
 7. Remove the Pause 1 red dot and restart (Cmd+Shift+F5).
 
+**What this code does:**
+- `_compile` does two steps. `lexer.parse()` reads the template into a **parse tree**: one node per piece, such as
+  text, `% if` lines (`ControlLine`), and `## comments` (`Comment`). Then `codegen.compile(node, ...)` walks that tree
+  and writes Python.
+- `PythonPrinter.writeline` is the pen. Its docstring says it prints a line *"indenting it according to the current
+  indent level"*, and it *"adjusts the indentation counter according to the content of the line"*. So a line ending in
+  `:` makes the next lines indented, and closing a block makes them unindented.
+
+That's why it matters who writes `if True:`: whoever writes it is also responsible for its body.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -318,6 +373,14 @@ the decision I care about."
 
 **Get there:** click left of the `if (not children or` line (it's in the frame on screen, red dot), then F5.
 
+**What this code does:** read `visitControlLine` from the top.
+- It handles every `%` line. If the node is an **end** line (`node.isend`, e.g. `% endif`), it writes
+  `writeline(None)`, which writes no text and just closes the block (unindents).
+- Otherwise it writes the line's text (`if True:`), then gets `children = node.get_children()`, the nodes **inside**
+  this block.
+- The comment above the `if` says when to add `pass`: when a block has *"nothing but its own ternary and end control
+  lines"*. Ternary means `else`/`elif`. In other words, when nothing inside the block will produce Python.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -332,6 +395,30 @@ rule, even though a comment generates no code.
 **Next question:** how do I make the rule allow for comments without breaking the `keyword` check (a Comment has no `.keyword`)?
 
 **Say:** "A comment produces no Python, so it should count as empty, just like the `endif`. The check doesn't allow for comments."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`Template(text)`** compiles the template once, when it's created (the `__init__` frame in the traceback).
+2. **`_compile`** (Cmd+clicked in Pause 2) turns template text into Python source in two steps:
+   - `lexer.parse()` turns the text into a **parse tree** of nodes. For this test, `% if True:` becomes a
+     `ControlLine`, and its children are a `Comment` (`## comment`) and a `ControlLine` for `% endif`.
+   - `codegen.compile(...)` walks the tree and writes Python. Its docstring: *"Generate module source code given a
+     parsetree node"*.
+3. **`visitControlLine`** (found with the `writeline` breakpoint, Pause 2) handles each `%` line. It writes `if True:`,
+   then decides whether the block needs a `pass`. An `endif` writes nothing, and just closes the block.
+4. **`PythonPrinter.writeline`** writes each line and keeps track of indentation.
+5. **`compile(source, ...)`** in `_compile_text` (Pause 1) hands the finished Python to Python itself. This is where a
+   bad block is finally noticed.
+
+**What should happen for this test:** `## comment` generates nothing, and `% endif` just closes the block. So
+`visitControlLine` should see "nothing real inside" and write `pass` under `if True:`, giving valid Python.
+
+**Where it goes off:** step 3. The "nothing real inside?" check only counts `else`/`elif`/`endif` lines as "nothing",
+so the Comment makes it think the block has content. No `pass` is written, and step 5 rejects the empty `if`.
+
+**Say:** "Mako compiles a template by parsing it into a tree of nodes, then walking that tree and writing Python.
+`visitControlLine` writes the `if` line and is responsible for adding `pass` when the block will be empty. Python only
+notices the problem at the end, in `compile`, but the decision was made in `visitControlLine`."
 
 ### The bug, explained
 **In one sentence:** when Mako writes a Python block (`if`, `for`, `while`, `try`) whose body is only `## comments`, it
@@ -462,6 +549,10 @@ Checking the middle means I only have to dig into one half.
    - **Why that text:** copied from the `if` right above the line.
 3. In `test/test_ast.py`, **right-click the ▶ next to `def test_expr_generate` → Debug Test**.
 
+**What this code does:** the test is a **round trip**. It takes a line of Python (`code`), turns it into a tree
+(`astnode`), turns the tree back into text (`newcode`), and checks that it got the same text back. Each node in the
+tree is an object for one piece of the code. A `Lambda` node, for example, has an `args` field holding its parameters.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -490,6 +581,11 @@ Checking the middle means I only have to dig into one half.
    - **Why that text:** it's what appears in the output just before the missing names.
 4. Remove the test's red dot, stop (Shift+F5), and Debug Test again on `test_expr_generate`.
 
+**What this code does:** `ExpressionGenerator.__init__` calls `self.generator.visit(astnode)`, which walks the tree
+from the top. `SourceGenerator` is a `NodeVisitor`: as it reaches each node, it writes that node's text with `write`,
+and `write` appends it to the `self.result` list. When the walk is done, `value()` joins the list into the final string.
+So the output is built piece by piece, in order.
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -515,6 +611,16 @@ Click the **`visit_Lambda`** frame. It writes `'lambda '`, then calls **`self.si
 2. Shift+F11 (out of `write`, back into `visit_Lambda`).
 3. F10 until the yellow line is on `self.signature(node.args)`, then F11 (into it).
 4. F10 until the yellow line is on **`self.visit(arg)`** (after `write_comma()`).
+
+**What this code does:** `signature(node)` writes a parameter list. Read its loop:
+- `for arg, default in zip(node.args, padding + node.defaults):` goes through each parameter, with its default value if
+  it has one.
+- `write_comma()` writes `, ` before every parameter except the first.
+- `self.visit(arg)` is supposed to write the parameter's name.
+- If there's a default, it writes `=` and the default.
+- After the loop it handles `*args` and `**kw` separately, with `self.write('*' + ...)`.
+
+So the commas we see in `lambda , :` come from `write_comma()`, and the names should come from `self.visit(arg)`.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -544,6 +650,12 @@ def visit(self, node):
 ```
 F10 once.
 
+**What this code does:** this is how the visitor picks what to do for each node. `get_visitor` looks up a method
+named `visit_` + the node's class name. If there is one, `visit` calls it. If not, `visit` calls `generic_visit`,
+the fallback. Scroll up to `class NodeVisitor`, whose docstring says exactly this: *"the visitor functions for the
+nodes are `'visit_'` + class name of the node … If no visitor function exists for a node … the `generic_visit` visitor
+is used instead."*
+
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
 |---|---|---|---|
@@ -560,6 +672,30 @@ F10 once.
 **Next question (the fix):** what should `visit_arg` write? The name, which is in `node.arg`.
 
 **Say:** "`visit` looks for `visit_arg`. There isn't one, so it falls back to `generic_visit`, which never writes text. That's the bug."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`pyparser.parse(code)`** turns the Python text into an **AST**, a tree of objects with one node per piece of code.
+   Learned from the docstrings in Step 2. For `lambda x, y: (x + y)` the tree has a `Lambda` node, and its
+   `args.args` holds one `arg` node per parameter (`arg: 'x'`, `arg: 'y'`, seen in Pause 1).
+2. **`ExpressionGenerator(astnode)`** walks the tree with `SourceGenerator`. `value()` joins the pieces it wrote.
+3. **`SourceGenerator.visit(node)`** (`NodeVisitor`) dispatches by node type: `visit_Lambda` for a `Lambda`,
+   `visit_Name` for a `Name`, and so on. With no matching method, it uses `generic_visit`, which only walks into child
+   nodes and writes nothing itself (Pause 4).
+4. **`visit_Lambda`** writes `lambda `, calls `signature(node.args)`, writes `: `, then visits the body (Pause 2).
+5. **`signature`** writes the commas itself, and calls `self.visit(arg)` for each parameter name (Pause 3).
+6. **`write`** appends each piece to `self.result`. It's the one place all output goes through.
+
+**What should happen for this test:** for each parameter, `visit(arg)` should find a `visit_arg` method that writes the
+name, giving `lambda x, y: (x + y)`.
+
+**Where it goes off:** step 3. There's no `visit_arg`, so `arg` nodes go to `generic_visit`. Their name is a plain
+string (`'x'`), not a child node, so nothing is written.
+
+**Say:** "The code goes text → tree → text. Turning the tree back into text is a visitor: each node type has a
+`visit_<Type>` method that writes its text, and unknown types fall back to `generic_visit`, which writes nothing.
+`visit_Lambda` and `signature` write the `lambda` keyword and the commas, and hand each parameter to `visit`. So the
+names depend on a `visit_arg` existing."
 
 ### The bug, explained
 **In one sentence:** `SourceGenerator` turns each kind of tree node into text with a method called `visit_<NodeType>`.

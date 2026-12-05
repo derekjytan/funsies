@@ -11,17 +11,19 @@ local server in this folder. [python/main.py](python/main.py) is an older struct
 > Interview: clone, open the folder on its own, follow its README, and run from the project root
 > (data files sit next to the script). Debug with **Python Debugger: Debug Python File**.
 
-Shared setup at the top of the file:
+**Your code file starts empty.** Write this at the top yourself (add each import when a part first needs it):
 ```python
 import json
 import math
 from datetime import datetime
 import requests
 
-MAP_URL = "https://staticmap.stripesandbox.com/map.png"
+MAP_URL = "https://staticmap.stripesandbox.com/map.png"   # README: "the map service is https://staticmap..."
 MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}
 ```
-`MAP` is copied from `staticmap_example.json` (center/width/height/zoom). Every part reuses it.
+- `MAP_URL` is from the README. For local practice, the README says to use `http://127.0.0.1:12112/map.png` instead.
+- `MAP` is copied from `staticmap_example.json` (center/width/height/zoom). Every part reuses it.
+- No auth: the README and `2-staticmap.md` only say "POST a JSON request body", and neither mentions a token or header.
 
 ---
 
@@ -123,7 +125,7 @@ and the last path is brown.
 
 ### Write
 ```python
-def distance(lat1, lon1, lat2, lon2):  # given in the question, paste as-is
+def distance(lat1, lon1, lat2, lon2):  # printed in the README / issue text (not in any code file): copy it in
     lat_dist = 110.25
     dy = lat2 - lat1
     dx = (lon2 - lon1) * math.cos(math.radians(lat1))

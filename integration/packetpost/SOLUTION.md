@@ -11,12 +11,18 @@ See also [packetpost-2](../packetpost-2/SOLUTION.md), the fuller version with mo
 
 ## Setup: one request first
 
-Start the server (`python server/packetpost_server.py`). Before Part 1, make one request
-and **print the whole response** to learn the shape:
+Start the server (`python server/packetpost_server.py`). **`packetpost.py` starts empty**, so the first
+thing you type is the setup. Both values are in the README's Setup section:
+- `Local API base URL: http://127.0.0.1:12113/api/v1/exercises/packetpost`
+- `Use header Authorization: Bearer practice-token`
+
+Before Part 1, make one request and **print the whole response** to learn the shape:
 
 ```python
-BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"
-HEADERS = {"Authorization": "Bearer practice-token"}
+import requests
+
+BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"   # README: "Local API base URL"
+HEADERS = {"Authorization": "Bearer practice-token"}          # README: "Use header ..."
 
 response = requests.get(f"{BASE}/packages", headers=HEADERS)
 print(response.status_code)
@@ -29,7 +35,8 @@ print(response.json())
 **What it tells you:** 3 per page, `next_cursor` for the next page, 7 in total. (A wrong token
 gives `401 {"message": "Use Authorization: Bearer practice-token"}`, which is why we check first.)
 
-**Say:** "Let me look at one real response before writing the loop, so I'm coding against the actual shape."
+**Say:** "The file's empty, so I'll copy the base URL and auth header from the README. Then let me look at
+one real response before writing the loop, so I'm coding against the actual shape."
 
 ---
 

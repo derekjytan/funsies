@@ -7,7 +7,9 @@ is [clearing_api_description.md](clearing_api_description.md). The final code is
 `200 848 rows are correct`).
 
 > Interview: clone, open the repo on its own, `cd scaffolding/python`, create a venv and
-> `pip install -r requirements.txt`. Run from that folder (data paths are `../../part1/...`).
+> `pip install requests`. **Your code file starts empty**: create it in that folder and write every
+> line yourself, imports included. Run from that folder (data paths are `../../part1/...`; if you put
+> the file somewhere else, fix the paths, and print `os.getcwd()` if a file isn't found).
 > Debug with **Python Debugger: Debug Python File**.
 
 **Read every issue in full before coding.** Part 2 says so in bold, and the hints at the bottom
@@ -22,6 +24,8 @@ is [clearing_api_description.md](clearing_api_description.md). The final code is
 field is **`amt`**, not `amount`. You only learn that by opening the file.
 
 ```python
+import json
+
 with open("../../part1/payment_intent_fixture_01.json") as f:
     data = json.load(f)
 
@@ -45,6 +49,8 @@ So numbers are **zero-padded**. The hints say ARN is any unique number you choos
 
 ### Write
 ```python
+import time   # add to the imports at the top
+
 timestamp = int(time.time() * 1000)
 rows = []
 for arn, payment in enumerate(data):
@@ -64,16 +70,28 @@ print(clearing_file)
 
 ## Part 2(b): Submit programmatically
 
+### Where the URL and the auth come from
+Nothing is given in code, so take both from the Part 2 issue:
+- *"It can be accessed at https://reconciliation-uw5gplbdim.stripesandbox.com/."* That's the base URL. Drop
+  the trailing `/`, because every path below starts with one.
+- *"`/create_api_key`: POST to this endpoint to create an API key … provided to all the following APIs as a bearer
+  token, i.e. a header `Authorization: Bearer <token>`."* (Also in clearing_api_description.md.)
+
 ### Try first
 ```python
+import requests   # add to the imports at the top
+
+BASE = "https://reconciliation-uw5gplbdim.stripesandbox.com"   # Part 2 issue: "It can be accessed at ..."
 api_key = requests.post(f"{BASE}/create_api_key")
 print(api_key, api_key.text)      # <Response [200]> 2FAE69CF
 ```
 The doc says the key comes back as **plain text**, so use `.text`, not `.json()`.
 
+**Say:** "There's no setup code, so I took the URL from the issue. The issue says to create an API key first and
+send it as a bearer token, so let me create one and look at it."
+
 ### Write
 ```python
-BASE = "https://reconciliation-uw5gplbdim.stripesandbox.com"
 api_key = requests.post(f"{BASE}/create_api_key").text
 headers = {"Authorization": f"Bearer {api_key}"}
 

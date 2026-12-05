@@ -9,9 +9,10 @@
 > run with a real token. The code here was **not** run in this pass (no token available). Treat it as
 > the approach, and check every output against the live API.
 
-Interview setup: clone, open the repo on its own, then follow `python/README.md`
-(venv, `pip install -r requirements.txt`, `python3 main.py` prints the ready message). Set
-`BEST_DEAL_TOKEN`, then run `bash check-api.sh` from the repo root: `API access is ready (HTTP 200)`.
+Interview setup: clone, open the repo on its own, make a venv and `pip install requests`. Set the token the
+way the README says: `export BEST_DEAL_TOKEN='<provided by your interviewer>'`. If the repo has
+`check-api.sh`, run `bash check-api.sh` from the repo root: `API access is ready (HTTP 200)`.
+**Your code file starts empty**: no base URL, no token variable, no session. You write those first (below).
 Run from `python/` (the collection is `../collection.csv`).
 
 ---
@@ -23,10 +24,19 @@ Run from `python/` (the collection is `../collection.csv`).
 2. Read API_REFERENCE.md for Vendor A buylist: `name` + `finish` are required. **Pass `set_code`**, or
    a name with several printings returns the *first* one. (`Prospero the Enchanter` is in the
    CSV twice, CMF1 and HSR1, which is a trap for exactly this.)
-3. Make one request and print it:
+3. Write the top of the file, then make one request and print it. Where each value comes from:
+   - **Base URL:** README ("The API base URL is: …") and the first line of API_REFERENCE.md. Keep the trailing `/`.
+   - **Token:** README says to set `BEST_DEAL_TOKEN`.
+   - **Header:** README and API_REFERENCE.md: `Authorization: Bearer <token>` on every request.
 ```python
+import os
+import requests
+
+BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README
+TOKEN = os.environ["BEST_DEAL_TOKEN"]                                                 # README: export BEST_DEAL_TOKEN=...
 s = requests.Session()
-s.headers["Authorization"] = f"Bearer {TOKEN}"
+s.headers["Authorization"] = f"Bearer {TOKEN}"                                        # sent on every request
+
 r = s.get(BASE_URL + "vendor-a/buylist",
           params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"})
 print(r.status_code, r.json())
@@ -35,7 +45,8 @@ print(r.status_code, r.json())
    `{"name":"Prospero the Enchanter","set_code":"HSR1","finish":"NF","listings":[{"condition":"NM","offer":2.75,"want":4}, ...]}`.
    There's **one listing per condition**, each with `offer` (per card) and `want` (how many they'll buy).
 
-**Say:** "The ID gives me set and finish. I pass set_code so I price the exact printing, and I'll
+**Say:** "The file's empty, so I took the base URL and token variable from the README and put the auth header on a
+session. The ID gives me set and finish. I pass set_code so I price the exact printing, and I'll
 pick the listing that matches my card's condition."
 
 ---

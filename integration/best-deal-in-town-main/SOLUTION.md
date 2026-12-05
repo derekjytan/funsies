@@ -22,7 +22,7 @@ to read, what to try first, what you see, what you write, and why.** The code is
 > output against the live API.
 >
 > See also [../best-deal-in-town](../best-deal-in-town/SOLUTION.md), a newer copy of the same
-> repo (it switches the starter to `requests` and adds `check-api.sh`).
+> repo (it adds `check-api.sh`).
 
 ---
 
@@ -33,26 +33,40 @@ looks like a bug in your code.
 
 ```bash
 cd python
-pip install requests          # starter uses urllib; README allows "your preferred libraries"
+pip install requests          # README allows "your own setup and libraries"
 export BEST_DEAL_TOKEN=<token from the interviewer>
-python3 main.py               # "Best Deal in Town starter is ready."
 ```
 
 If the cloned repo has `check-api.sh`, run `bash check-api.sh` from the repo root. It should
-print `API access is ready (HTTP 200).` If it doesn't, make one request yourself:
+print `API access is ready (HTTP 200).`
+
+**Your code file starts empty**, so write the top of it yourself. Where each value comes from:
+- **Base URL:** [README.md](README.md), "The API base URL is: …". Keep the trailing `/`.
+- **Token:** the README says to set `BEST_DEAL_TOKEN`.
+- **Header:** the README: `Authorization: Bearer <exercise-token>` on every API request.
 
 ```python
-response = requests.get(BASE_URL + "cards/TRG1_01_NF", headers={"Authorization": f"Bearer {TOKEN}"})
-print(response.status_code)   # 200 -> token works
+import os
+import requests
+
+BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README
+TOKEN = os.environ["BEST_DEAL_TOKEN"]                                                 # README: export BEST_DEAL_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                                        # README: on every request
+
+response = requests.get(BASE_URL + "cards/TRG1_01_NF", headers=HEADERS)
+print(response.status_code, response.json())   # 200 -> token works
 ```
 
-**Why `requests` and not the starter's `urllib.request`?** The project doesn't require
-urllib ([README.md:9](README.md#L9): "You may use your own setup and libraries"). With
+**Why `requests`?** [README.md:9](README.md#L9) says "You may use your own setup and libraries". With
 `requests`, one `requests.get(url, params=..., headers=...)` does URL encoding and
-`.json()` parsing. With urllib it's `urlencode` + `Request` + `urlopen` + `json.load`.
+`.json()` parsing. With the standard library's urllib it's `urlencode` + `Request` + `urlopen` + `json.load`.
 
-**Say:** "Let me make one request to confirm the token works before I build on it. I'm
-using requests because it handles the URL encoding and JSON for me."
+**Why `os.environ[...]` and not `.get(..., "")`:** if you forgot to export the token, it fails straight away
+with `KeyError: 'BEST_DEAL_TOKEN'`, instead of a confusing 401 later.
+
+**Say:** "The file's empty, so I'll copy the base URL and token variable from the README, then make one
+request to confirm the token works before I build on it. I'm using requests because it handles the URL
+encoding and JSON for me."
 
 ---
 
@@ -101,7 +115,7 @@ import os
 import requests
 
 BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"
-TOKEN = os.environ.get("BEST_DEAL_TOKEN", "")
+TOKEN = os.environ["BEST_DEAL_TOKEN"]
 
 
 def main():
