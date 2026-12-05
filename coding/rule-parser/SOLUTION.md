@@ -3,9 +3,9 @@
 **Setting:** HackerRank, a blank editor, and an AI agent writes the code (see [../README.md](../README.md) for the
 rubric). Each part below covers only **that part**, the way you'd see it in the interview:
 
-1. **Read and clarify:** what to say back, the rules, what to ask.
+1. **Read and clarify:** what to say back, the rules, and a table of clarifying questions (why each matters, and the answer).
 2. **Design in comments:** a `#` comment block you type in the editor while you talk it through. It's your plan,
-   with short examples, and it's also what you give the agent.
+   with short examples. Then you run it past the agent (no code yet) and decide what to take. It becomes the agent's spec.
 3. **Skeleton:** under the comments, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
    and it fixes the names and signatures so the agent only fills in the bodies.
 4. **Prompt:** one line telling the agent to fill in the skeleton by following your comments.
@@ -30,7 +30,17 @@ Rules (you'll test each one):
 - keywords (`BLOCK`, `if`) are case-insensitive. Field names are case-sensitive
 - input is well-formed, so no validation
 
-**Ask the interviewer:** "Can rules have extra spaces?" "Can a field name contain the word `if`, like `verified_identifier`?"
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "Is the input always well-formed, or should I validate it?" | Decides whether to write any error handling | Well-formed. No validation |
+| "Are keywords case-insensitive? And field names?" | Decides what gets upper-cased | Keywords ignore case. Field names don't |
+| "Is a flag true only when it's `True`, or for any truthy value like `1` or `'yes'`?" | `== True` vs a truthiness check | Any truthy value. Missing, `0`, `""` and `None` are false |
+| "Can rules have extra spaces?" | Decides whether to trim | Assume yes. Trimming is free |
+| "Can a field name contain the word `if`, like `verified_identifier`?" | Rules out splitting on the text "if" | Assume yes |
+| "Can `add_rule` be called again after evaluating?" | Rules out precomputing anything | Assume yes. The list is read on every evaluate, so it just works |
+| "Roughly how many rules and transactions?" | Tells you whether a plain loop is fast enough | Not given. Assume small, and say a loop over the rules is fine |
 
 ### 2. Design in comments (type this, and talk through it)
 ```python
@@ -60,6 +70,18 @@ Rules (you'll test each one):
 ```
 **Say:** "Each rule is stored as a pair, so evaluating is just a loop that returns on the first match. Looking the
 field up with a default of nothing covers both 'missing' and 'falsy' in one check."
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| A regex to parse the rule | "A split on whitespace is enough for one field name." Reject |
+| Validating rules and raising errors | "The spec says input is well-formed." Reject |
+| "The string `'false'` would count as true" | Check it against the spec: truthy, so yes, that's correct. Add it as a test |
+| A `Rule` class or an enum for actions | "A tuple per rule is enough." Reject |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton (type it yourself, under the comments)
 ```python
@@ -146,12 +168,21 @@ Rules:
 - a string can contain spaces and keywords: `'Black and Decker'` is one value
 - flags can be mixed in. AND / OR are case-insensitive
 
-**Ask the interviewer:**
-- "A comparison on a missing field is false. Does that include `!=`?" (Yes.)
-- "What if the types don't match, like `'big' > 10000`?" (False, no crash.)
-
 **Say:** "Left to right is unusual, because most languages do AND first. I'll make sure the agent doesn't use normal
 precedence or Python's `eval`."
+
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "So `a OR b AND c` is `(a OR b) AND c`, strictly left to right?" | The opposite of normal precedence, so confirm it out loud | Yes |
+| "A comparison on a missing field is false. Does that include `!=`?" | `None != 'US'` would otherwise be true | Yes, false |
+| "What if the types don't match, like `'big' > 10000`?" | Python raises an error there | Assume false, no crash, and say so |
+| "Can numbers be decimals?" | `int` vs `float` | Yes, `99.5`. Use float |
+| "Is the literal on the left allowed for `>` and `<` too, or only `=` and `!=`?" | Decides how general the comparison is | The spec only says `=` and `!=`. Looking up both sides the same way covers all of them anyway |
+| "Are spaces always around operators, or can I see `amount>=99.5`?" | Decides whether splitting on spaces is enough | Don't rely on spaces. The tokenizer handles both |
+| "Can a string contain a quote character?" | Would need escape handling | Not mentioned. Assume no |
+| "Are string comparisons case-sensitive?" | Decides whether to lower-case values | Yes, case-sensitive |
 
 ### 2. Design in comments
 Keep the Part 1 class, and add this under the old approach:
@@ -196,6 +227,18 @@ Keep the Part 1 class, and add this under the old approach:
 ```
 **Say:** "The tokenizer is the part that makes quoted strings safe: once `'Black and Decker'` is one token, its 'and'
 can never be read as AND. The running `result` is exactly what left to right means."
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| Use `eval` or Python's `ast` | "That gives AND-before-OR, and it's unsafe." Reject |
+| Build an AST or a Parser class | "Left to right needs only a running result." Reject as over-engineering |
+| Split on spaces to tokenize | "`'Black and Decker'` would become 3 tokens." Reject |
+| "What about escaped quotes inside strings?" | Good question: ask the interviewer, then decide (assume none) |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton
 One empty function per step in the comments, under the class. Each returns what the loop needs:
@@ -372,6 +415,15 @@ Rules:
 as a whole expression. That's recursion, and it handles nesting for free. Quoted strings are already single tokens,
 so their parentheses never reach the evaluator."
 
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "Inside parentheses, is it still left to right?" | Confirms the group uses the same loop | Yes |
+| "How deep can nesting go?" | Recursion has a depth limit | Any depth. Recursion is fine for real rules |
+| "Can a rule start with a group, or be only a group, like `BLOCK if (a OR b)`?" | The group can't assume a field comes first | Yes, both |
+| "Parentheses inside a string, like `'Toys (R) Us'`, are just text?" | The tokenizer must read quotes first | Yes |
+
 ### 2. Design in comments
 ```python
 # APPROACH: parentheses
@@ -393,6 +445,17 @@ so their parentheses never reach the evaluator."
 #     false OR false = false -> no match -> ACCEPT
 #   Nested groups work too: the loop reads a condition, the condition finds a (, and runs the loop again.
 ```
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| Rewrite everything as a recursive-descent parser with precedence levels | "There's still no precedence, only groups." Reject |
+| Find the matching `)` by counting on the raw text | "That breaks on `'Toys (R) Us'`. Work on tokens." Reject |
+| "Make sure the `)` is skipped after a group" | Accept: it's already in the plan, so point to the line |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton
 One new function. The left-to-right loop moves into it:
@@ -477,8 +540,16 @@ Rules:
 - `merchant IN ('Casino Royale', 'Crypto and Co')`: strings or numbers, and one item is allowed
 - `not` / `in` are case-insensitive
 
-**Ask the interviewer:** "`NOT verified` when `verified` is missing: the flag is false, so NOT makes it true?" (Yes.)
-"A missing field with `IN`?" (False.)
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "So `NOT a AND b` is `(NOT a) AND b`?" | Confirms NOT takes one operand | Yes, NOT binds tighter |
+| "`NOT verified` when `verified` is missing: the flag is false, so NOT makes it true?" | NOT on a missing field flips to true | Yes |
+| "`NOT country = 'US'` when `country` is missing is then true too. Is that what you want?" | Shows you followed the missing-field rule through | Yes. NOT just flips the answer |
+| "A missing field with `IN`?" | Same as other comparisons | False |
+| "Can an IN list have one item, mix strings and numbers, or be empty?" | Decides the list parsing | One item and mixed: yes. Empty: not mentioned, assume no |
+| "Can NOT repeat, like `NOT NOT fraud_flag`?" | NOT must handle another NOT after it | Yes |
 
 ### 2. Design in comments
 ```python
@@ -500,6 +571,17 @@ Rules:
 #    e.g. amount IN (100, 99.5) with amount 100 -> true (100 equals 100.0)
 #    It has to come before the group check, or the list would be read as a group of conditions.
 ```
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| Treat NOT as an operator with the lowest precedence | "The spec says it binds tighter than AND / OR." Reject |
+| Parse IN with a regex on the raw text | "We already have tokens." Reject |
+| "IN must be checked before the group check" | Accept: it's in the plan, and it's why the order matters |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton
 Nothing to add. NOT and IN are new cases inside `condition`, and the comma is a change in `tokenize`.

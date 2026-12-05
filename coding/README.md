@@ -13,9 +13,27 @@ test it.** Practice problems: [rule-parser/](rule-parser/) and [payout-routing/]
 | **Correctness & Debugging** | Write your own test cases from the spec before trusting anything. When a test fails, find out why step by step instead of asking the agent to "fix it". |
 | **Interaction & Collaboration** | Say what you're thinking, ask the interviewer good questions, and take feedback well. |
 
+## Is it a conversation with the agent, or design-then-paste?
+Both, in this order. **You lead the design, and the agent is a partner you check it with.** It isn't a one-shot paste.
+- **You** come up with the structure first. Letting the agent design it loses System Architecting.
+- **Then you talk it over with the agent:** "Here's my plan. Don't write code yet. What's unclear, or what case does it
+  get wrong?" You weigh each reply out loud and take it or reject it. Taking a good catch and rejecting
+  over-engineering both score (System Architecting, Critical Oversight).
+- **The comment block is where the conversation ends up.** Once you've agreed the plan, it's the spec the agent codes
+  against. After that it's still a conversation: you review its code, push back, and ask for one change at a time.
+- **Interaction & Collaboration is mostly about the interviewer:** clarifying questions up front, saying your thinking
+  as you go, and taking their hints well. Talk to the interviewer at least as much as to the agent.
+
 ## The loop, for every part
 1. **Read and clarify (2–3 min, without the agent).** Say the problem back in a sentence. List the rules and edge
-   cases you see in the text. Ask the interviewer about anything ambiguous.
+   cases you see in the text. Then ask the interviewer clarifying questions, and say why each one matters:
+   - **Input:** "Is it always well-formed? How big can it get?"
+   - **Ambiguous rules:** "On a tie, which wins?" "What does a missing value mean?"
+   - **Edge cases:** "Empty input? Zero? A value that isn't listed anywhere?"
+   - **Output:** "Same order as the input? What do I return when nothing applies?"
+
+   If the spec already answers a question, ask it as a confirmation ("So X means Y?"). When there's no answer, say
+   what you'll assume and carry on.
 2. **Design in `#` comments, out loud.** In the blank editor, type the plan as a comment block while you explain it.
    Write it in plain English, like pseudocode, **not code**. The agent writes the code; you describe the logic.
    ```python
@@ -31,6 +49,9 @@ test it.** Practice problems: [rule-parser/](rule-parser/) and [payout-routing/]
    - Add one short worked example per function. It proves to you (and the interviewer) that the logic is right
      before any code exists, and it shows the agent exactly what you mean.
    - Design **only the current part**. You don't know what comes next, so don't build for it.
+   - **Then run it past the agent, without code:** "Here's my plan in the comments above. Don't write code yet. Is
+     anything unclear, or is there a case it gets wrong? Don't suggest extra features." Say what you'll take and
+     what you won't, and why. If you take something, update the comments first.
 3. **Type the skeleton yourself.** Under the comments, write the empty functions with the exact names and
    signatures, and a `pass` in each:
    ```python

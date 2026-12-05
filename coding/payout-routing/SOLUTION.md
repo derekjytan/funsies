@@ -3,9 +3,9 @@
 **Setting:** HackerRank, a blank editor, and an AI agent writes the code (see [../README.md](../README.md) for the
 rubric). Each part below covers only **that part**, the way you'd see it in the interview:
 
-1. **Read and clarify:** what to say back, the rules, what to ask.
+1. **Read and clarify:** what to say back, the rules, and a table of clarifying questions (why each matters, and the answer).
 2. **Design in comments:** a `#` comment block you type in the editor while you talk it through. It's your plan,
-   with short examples, and it's also what you give the agent.
+   with short examples. Then you run it past the agent (no code yet) and decide what to take. It becomes the agent's spec.
 3. **Skeleton:** under the comments, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
    and it fixes the names and signatures so the agent only fills in the bodies.
 4. **Prompt:** one line telling the agent to fill in the skeleton by following your comments.
@@ -33,7 +33,18 @@ Rules:
 - a `None` payout changes no counts
 - up to 10^4 payouts
 
-**Ask the interviewer:** "Return one result per payout, in the same order?" "Is availability fixed for the whole run?"
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "One result per payout, in the same order?" | The return shape | Yes, a partner name or None for each |
+| "Are counts per route, or across all routes?" | Decides the data structure | Per route (country + currency) |
+| "On a tie, routing order or alphabetical?" | Changes the tie-breaker | Routing order |
+| "A partner missing from availability: up or down?" | Changes the default | Up |
+| "Does the amount matter here?" | Whether to balance counts or money | No, counts only |
+| "If a payout can't be routed, does it still count for anyone?" | Whether to update counts first | No, None and nothing counted |
+| "Is availability fixed for the whole run?" | Whether it can change between payouts | Yes |
+| "How many payouts?" | Whether a simple scan is fast enough | Up to 10^4, so scanning a few partners per payout is fine |
 
 ### 2. Design in comments (type this, and talk through it)
 ```python
@@ -64,6 +75,18 @@ Rules:
 ```
 **Say:** "All the state is the per-route counts. If I scan the partners in routing order and keep the first lowest,
 the tie rule comes for free, so there's no sorting."
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| Round robin with a pointer, or `itertools.cycle` | "It drifts when a partner is down. Fewest-count is what the spec says." Reject |
+| A heap per route | "A route has a few partners and there are 10^4 payouts. A scan is fine." Reject |
+| A `Router` class | "One function is enough." Reject |
+| "What if a currency exists in one country but not another?" | Accept: that's the GB/EUR case. Point to step 1 and add a test |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton (type it yourself, under the comments)
 ```python
@@ -144,6 +167,17 @@ Rules:
 deviation by `total` doesn't change which one is smallest, and it leaves only integers: the sum of
 |100·count − target·total|."
 
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "Does total include the payout I'm placing?" | Changes every score | Yes |
+| "Does a partner that's down keep its target?" | Whether to spread its percentage over the others | Yes, keep it. It just can't be picked |
+| "Can I compare exactly instead of with a 1e-9 tolerance?" | Shows you noticed the float problem | Yes, either is allowed |
+| "Does split_config always match the routing tree, and add up to 100?" | Whether to validate it | Yes. No validation |
+| "Can split_config be empty, or a target be 0?" | Edge cases to test | Both, yes |
+| "Do routes without a split behave exactly as before?" | Whether old behaviour must stay | Yes |
+
 ### 2. Design in comments
 ```python
 # APPROACH: weighted split
@@ -171,6 +205,17 @@ deviation by `total` doesn't change which one is smallest, and it leaves only in
 #
 # A partner that's down keeps its target, so it stays in the score. It just can't be picked.
 ```
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| Floats with a 1e-9 tolerance | Allowed by the spec. Say why you still prefer exact whole numbers: there's no tolerance to get wrong |
+| Spread a down partner's target over the others | "The spec says it keeps its target." Reject |
+| Save the +1 into the counts while trying each partner | "Only the winner gets counted." Reject |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton
 No new functions. Only the signature changes, so edit that line yourself:
@@ -258,6 +303,15 @@ Rules:
 **Say:** "The spec gives me the exact form: 100 × deviation is the sum of |100·volume − target·total|. That's integers
 with no division, so a total of zero isn't a special case."
 
+**Clarifying questions** (ask the interviewer before any code, and say why you're asking):
+
+| Ask | Why it matters | Answer (from the spec, or assume and say so) |
+|---|---|---|
+| "The total can be 0 or negative. What should happen then?" | Percentages would divide by zero | Keep working. The whole-number form has no division |
+| "Do routes without a split care about amounts now?" | Whether to change them | No, still by count |
+| "Is a zero-amount payout still routed and counted?" | Edge case | Yes. Unsplit: +1 count. Split: +0 volume |
+| "Exact comparison, or is a tolerance fine?" | Amounts reach millions | Exact. 100 × deviation is always a whole number |
+
 ### 2. Design in comments
 ```python
 # APPROACH: net volume on split routes
@@ -282,6 +336,17 @@ with no division, so a total of zero isn't a special case."
 #   barclays gets it -> -1000 and 1000 -> gaps 100000 + 100000 = 200000
 #   hsbc gets it     ->   500 and -500 -> gaps  50000 +  50000 = 100000   -> hsbc
 ```
+
+**Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
+> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+
+| If it suggests | Your call, out loud |
+|---|---|
+| A special case for `total == 0` | "The whole-number form handles 0 already." Reject |
+| `abs(amount)` | "A reversal must lower the volume." Reject |
+| Switch unsplit routes to volume too | "The spec says they stay by count." Reject |
+
+If you take a suggestion, update the comments first, so the comments are still the spec.
 
 ### 3. Skeleton
 Nothing to add. The signature is the same as before, and the change is inside the split branch.
