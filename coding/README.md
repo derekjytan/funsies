@@ -19,14 +19,19 @@ Both, in this order. **You lead the design, and the agent is a partner you check
 - **Then you talk it over with the agent:** "Here's my plan. Don't write code yet. What's unclear, or what case does it
   get wrong?" You weigh each reply out loud and take it or reject it. Taking a good catch and rejecting
   over-engineering both score (System Architecting, Critical Oversight).
-- **The comment block is where the conversation ends up.** Once you've agreed the plan, it's the spec the agent codes
+- **The design block is where the conversation ends up.** Once you've agreed the plan, it's the spec the agent codes
   against. After that it's still a conversation: you review its code, push back, and ask for one change at a time.
 - **Interaction & Collaboration is mostly about the interviewer:** clarifying questions up front, saying your thinking
   as you go, and taking their hints well. Talk to the interviewer at least as much as to the agent.
 
 ## The loop, for every part
-1. **Read and clarify (2–3 min, without the agent).** Say the problem back in a sentence. List the rules and edge
-   cases you see in the text. Then ask the interviewer clarifying questions, and say why each one matters:
+1. **Confirm the problem first (without the agent).** Before any questions, make sure you and the interviewer
+   read it the same way:
+   - Say it back in your own words, in a sentence or two.
+   - Walk one example through by hand, ideally the spec's own sample, and say the output you get.
+   - Ask: "Is that how you read it?" A misunderstanding caught here costs seconds. Caught in the code, it costs minutes.
+2. **Clarify (2–3 min).** List the rules and edge cases you see in the text. Then ask the interviewer clarifying
+   questions, and say why each one matters:
    - **Input:** "Is it always well-formed? How big can it get?"
    - **Ambiguous rules:** "On a tie, which wins?" "What does a missing value mean?"
    - **Edge cases:** "Empty input? Zero? A value that isn't listed anywhere?"
@@ -34,49 +39,54 @@ Both, in this order. **You lead the design, and the agent is a partner you check
 
    If the spec already answers a question, ask it as a confirmation ("So X means Y?"). When there's no answer, say
    what you'll assume and carry on.
-2. **Design in `#` comments, out loud.** In the blank editor, type the plan as a comment block while you explain it.
-   Write it in plain English, like pseudocode, **not code**. The agent writes the code; you describe the logic.
+3. **Write the design, out loud.** At the top of the blank file, type the plan inside a `"""` block while you explain
+   it. Write it in plain English, like pseudocode, **not code**: the agent writes the code, and you describe the
+   logic. Plain text inside `""" """` reads better than `#` on every line, in the editor and in the agent's chat.
    ```python
-   # APPROACH
-   # What we keep track of, and why (e.g. a count per partner, separately for each route)
-   # function_name(inputs): what it does
-   #   1. first step, in words
-   #   2. the tricky rule, spelled out (e.g. "on a tie, the one first in the list")
-   #   e.g. a short input -> what happens at each step -> the output
-   # Keep it small: no X, no Y.
+   """
+   APPROACH
+   What we keep track of, and why (e.g. a count per partner, separately for each route)
+
+   function_name(inputs): what it does
+     1. first step, in words
+     2. the tricky rule, spelled out (e.g. "on a tie, the one first in the list")
+     e.g. a short input -> what happens at each step -> the output
+
+   Keep it small: no X, no Y.
+   """
    ```
    - Use the exact signature from the problem, because the editor is blank and the agent doesn't know it.
    - Add one short worked example per function. It proves to you (and the interviewer) that the logic is right
      before any code exists, and it shows the agent exactly what you mean.
    - Design **only the current part**. You don't know what comes next, so don't build for it.
-   - **Then run it past the agent, without code:** "Here's my plan in the comments above. Don't write code yet. Is
+   - **Then run it past the agent, without code:** "Here's my plan in the design above. Don't write code yet. Is
      anything unclear, or is there a case it gets wrong? Don't suggest extra features." Say what you'll take and
-     what you won't, and why. If you take something, update the comments first.
-3. **Type the skeleton yourself.** Under the comments, write the empty functions with the exact names and
+     what you won't, and why. If you take something, update the design first.
+4. **Type the skeleton yourself.** Under the design, write the empty functions with the exact names and
    signatures, and a `pass` in each:
    ```python
    def function_name(inputs):
        pass  # -> what it returns
    ```
    It takes a few seconds, it shows you own the structure, and the agent can't rename or reshape things.
-4. **Prompt: "Fill in the skeleton by following the comments above exactly. Nothing beyond what they describe."**
-   The comments are the spec. For a bigger part, ask for one function at a time and check each one.
-5. **Review before running.** Go through the code line by line against your rules list. Look for:
+5. **Prompt: "Fill in the skeleton by following the design above exactly. Nothing beyond what it describes."**
+   The design is the spec. For a bigger part, ask for one function at a time and check each one.
+6. **Review before running.** Go through the code line by line against your rules list. Look for:
    - something the spec didn't ask for
    - something the spec asked for that's missing
    - your design changed without asking
    - a hidden assumption
 
    Say what you find.
-6. **Test.** Add a small `if __name__ == "__main__":` block with the spec's example plus your own edge cases, with
+7. **Test.** Add a small `if __name__ == "__main__":` block with the spec's example plus your own edge cases, with
    the expected output written next to each. Run it, then run the provided tests.
-7. **Debug systematically.** When something fails:
+8. **Debug systematically.** When something fails:
    1. Read the failing input.
    2. Say what you expected and why.
    3. Reduce it to the smallest case that fails.
    4. Print the intermediate value, e.g. the tokens.
    5. Fix it. If the fix is one line, type it yourself and say why.
-8. **Next part: re-plan, don't rewrite.** Ask "does my structure still fit?", then tell the agent exactly which
+9. **Next part: re-plan, don't rewrite.** Ask "does my structure still fit?", then tell the agent exactly which
    function changes and what stays the same.
 
 ## Phrases that show the rubric
@@ -92,6 +102,7 @@ Both, in this order. **You lead the design, and the agent is a partner you check
 - The tests run with `python3 run_tests.py N` for Parts 1..N. Only open `parts/partN.md` once the previous part passes.
 - `payout-routing/CLAUDE.md` makes Claude act like the in-editor assistant: it reads only what you name, does exactly
   what you ask, and keeps replies short. Practise by driving it, and don't let it solve the problem for you.
-- Each `SOLUTION.md` covers one part at a time, with no mention of later parts: what to clarify, the design as a `#`
-  comment block with short examples (which is also the prompt), the `def ...: pass` skeleton you type, what to check in the agent's output, your own tests,
-  and reference code to judge the agent's output against.
+- Each `SOLUTION.md` covers one part at a time, with no mention of later parts: confirming the problem (in your
+  words, plus an example by hand), clarifying questions, the plain-English `"""` design block with short examples
+  (which is also the prompt), the `def ...: pass` skeleton you type, what to check in the agent's output, your own
+  tests, and reference code to judge the agent's output against.

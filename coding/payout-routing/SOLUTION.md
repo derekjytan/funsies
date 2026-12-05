@@ -3,12 +3,12 @@
 **Setting:** HackerRank, a blank editor, and an AI agent writes the code (see [../README.md](../README.md) for the
 rubric). Each part below covers only **that part**, the way you'd see it in the interview:
 
-1. **Read and clarify:** what to say back, the rules, and a table of clarifying questions (why each matters, and the answer).
-2. **Design in comments:** a `#` comment block you type in the editor while you talk it through. It's your plan,
+1. **Read and clarify:** confirm you understand the problem (in your words, plus an example by hand), then the rules, and a table of clarifying questions (why each matters, and the answer).
+2. **Design block:** a plain-English design inside `""" """` at the top of the file, typed while you talk it through. It's your plan,
    with short examples. Then you run it past the agent (no code yet) and decide what to take. It becomes the agent's spec.
-3. **Skeleton:** under the comments, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
+3. **Skeleton:** under the design, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
    and it fixes the names and signatures so the agent only fills in the bodies.
-4. **Prompt:** one line telling the agent to fill in the skeleton by following your comments.
+4. **Prompt:** one line telling the agent to fill in the skeleton by following your design.
 5. **Check the agent's output:** the mistakes to catch, and what to say.
 6. **Test:** your own cases, with the expected output next to each.
 7. **Reference code:** passes the tests, so you can judge the agent's version against it.
@@ -20,10 +20,10 @@ rubric). Each part below covers only **that part**, the way you'd see it in the 
 ## Part 1: route payouts evenly
 
 ### 1. Read and clarify (no agent yet)
-**Say back:** "For each payout in order, I find its route, which is its country and currency, and keep only the
-partners that are up. I give the payout to the one with the fewest payouts on that route so far, with ties going to
-whoever is first in the route's list, and add one to their count. If the route doesn't exist or everyone's down,
-the result is None."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "For each payout in order, I find its route, which is its country and currency, and keep only the partners that are up. I give the payout to the one with the fewest payouts on that route so far, with ties going to whoever is first in the route's list, and add one to their count. If the route doesn't exist or everyone's down, the result is None."
+- **Example by hand:** The spec's Sample 1: US/USD is [chase, wells_fargo, citi], and wells_fargo is down. Eligible: chase and citi. 1st payout: both 0, tie, so chase (first in the list). 2nd: citi has fewer, so citi. 3rd: tie again, so chase. Result: chase, citi, chase.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - counts are **per route**: a partner's GB/GBP payouts don't count on GB/USD
@@ -46,38 +46,40 @@ Rules:
 | "Is availability fixed for the whole run?" | Whether it can change between payouts | Yes |
 | "How many payouts?" | Whether a simple scan is fast enough | Up to 10^4, so scanning a few partners per payout is fine |
 
-### 2. Design in comments (type this, and talk through it)
+### 2. Design block (type this at the top of the file, and talk through it)
 ```python
-# APPROACH
-# One function: route_payouts(routing_tree, availability, payouts)
-# Returns one partner name (or None) per payout, in the same order.
-#
-# Keep a count of payouts per partner, separately for each route (country + currency),
-# so a partner's GB/GBP payouts don't count towards GB/USD.
-#
-# For each payout:
-#   1. Look up the partner list for its country, then its currency.
-#      If either is missing, the list is empty.
-#   2. Keep only the partners that are up. A partner not in availability counts as up.
-#   3. If nobody is left, the result is None. Don't count anything.
-#   4. Otherwise pick the partner with the fewest payouts on this route.
-#      On a tie, pick the one that comes first in the route's list.
-#   5. Add one to that partner's count on this route.
-#
-# Example: GB/GBP is [barclays, hsbc], GB/USD is [hsbc, barclays], everyone up
-#   GB/GBP  both 0, tie                 -> barclays (first in the GBP list)
-#   GB/USD  its own counts, both 0      -> hsbc     (first in the USD list)
-#   GB/GBP  barclays 1, hsbc 0          -> hsbc
-#   FR/EUR  no such country             -> None
-#   GB/EUR  GB exists, EUR doesn't      -> None
-#
-# Keep it small: one function, no classes.
+"""
+APPROACH
+One function: route_payouts(routing_tree, availability, payouts)
+Returns one partner name (or None) per payout, in the same order.
+
+Keep a count of payouts per partner, separately for each route (country + currency),
+so a partner's GB/GBP payouts don't count towards GB/USD.
+
+For each payout:
+  1. Look up the partner list for its country, then its currency.
+     If either is missing, the list is empty.
+  2. Keep only the partners that are up. A partner not in availability counts as up.
+  3. If nobody is left, the result is None. Don't count anything.
+  4. Otherwise pick the partner with the fewest payouts on this route.
+     On a tie, pick the one that comes first in the route's list.
+  5. Add one to that partner's count on this route.
+
+Example: GB/GBP is [barclays, hsbc], GB/USD is [hsbc, barclays], everyone up
+  GB/GBP  both 0, tie                 -> barclays (first in the GBP list)
+  GB/USD  its own counts, both 0      -> hsbc     (first in the USD list)
+  GB/GBP  barclays 1, hsbc 0          -> hsbc
+  FR/EUR  no such country             -> None
+  GB/EUR  GB exists, EUR doesn't      -> None
+
+Keep it small: one function, no classes.
+"""
 ```
 **Say:** "All the state is the per-route counts. If I scan the partners in routing order and keep the first lowest,
 the tie rule comes for free, so there's no sorting."
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -86,9 +88,9 @@ the tie rule comes for free, so there's no sorting."
 | A `Router` class | "One function is enough." Reject |
 | "What if a currency exists in one country but not another?" | Accept: that's the GB/EUR case. Point to step 1 and add a test |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
-### 3. Skeleton (type it yourself, under the comments)
+### 3. Skeleton (type it yourself, under the design)
 ```python
 def route_payouts(routing_tree, availability, payouts):
     pass
@@ -97,7 +99,7 @@ def route_payouts(routing_tree, availability, payouts):
 starts."
 
 ### 4. Prompt
-> Fill in `route_payouts` by following the comments above exactly. Keep the signature. One function, nothing extra.
+> Fill in `route_payouts` by following the design above exactly. Keep the signature. One function, nothing extra.
 
 ### 5. Check the agent's output
 | If you see | Problem | Say |
@@ -108,7 +110,7 @@ starts."
 | `if availability.get(p):` | A missing partner counts as down | "Default to True." |
 | `routing_tree[country][currency]` | KeyError for FR, or for GB/EUR | "`.get` on both levels." |
 | Counting before the None check | Unroutable payouts change the counts | "Only count when a partner is picked." |
-| A Router class, a heap, `itertools.cycle` | Not in the plan. Round-robin also breaks when a partner is down | "A count dict plus `min`, as in the comments." |
+| A Router class, a heap, `itertools.cycle` | Not in the plan. Round-robin also breaks when a partner is down | "A count dict plus `min`, as in the design." |
 
 ### 6. Test (put this under the code)
 ```python
@@ -149,9 +151,10 @@ def route_payouts(routing_tree, availability, payouts):
 ## Part 2: weighted traffic splitting
 
 ### 1. Read and clarify
-**Say back:** "Some routes now have target percentages. For those, I try giving the payout to each eligible partner,
-work out how far the route's shares would be from the targets, and pick the closest. Routes without a split work
-exactly as before."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "Some routes now have target percentages. For those, I try giving the payout to each eligible partner, work out how far the route's shares would be from the targets, and pick the closest. Routes without a split work exactly as before."
+- **Example by hand:** The spec's Sample 0, split barclays 70 / hsbc 30. 1st payout: barclays gives shares 100/0 (off by 30 + 30 = 60), hsbc gives 0/100 (off by 70 + 70 = 140), so barclays. 2nd: barclays stays 100/0 (60), hsbc makes it 50/50 (20 + 20 = 40), so hsbc.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - a new 4th argument, `split_config`: country → currency → {partner: target %}. It can be empty
@@ -178,36 +181,38 @@ deviation by `total` doesn't change which one is smallest, and it leaves only in
 | "Can split_config be empty, or a target be 0?" | Edge cases to test | Both, yes |
 | "Do routes without a split behave exactly as before?" | Whether old behaviour must stay | Yes |
 
-### 2. Design in comments
+### 2. Design block
 ```python
-# APPROACH: weighted split
-# Add an optional 4th argument, split_config, so the old 3-argument calls still work.
-# The loop stays the same. Only step 4, picking the partner, changes, and only on routes with a split.
-#
-# Route with no split: pick exactly as before.
-#
-# Route with a split:
-#   total = payouts on this route so far, plus this one
-#   For each partner that's up, pretend it gets this payout, and score it:
-#     for every partner in the split (including partners that are down):
-#       add up the gap between 100 x its count and its target x total
-#   Pick the lowest score. On a tie, the one first in the route's list.
-#   Then add one to its count, as before.
-#
-# Why "100 x count" and "target x total": that's the spec's percentage gap multiplied by total.
-# total is the same for every candidate, so the winner doesn't change, and it's whole numbers only,
-# so two equal scores really are equal (no float rounding).
-#
-# Example: GB/GBP split barclays 70 / hsbc 30
-#   1st payout, total 1:  barclays gets it -> gaps 30 + 30 = 60   hsbc gets it -> 70 + 70 = 140   -> barclays
-#   2nd payout, total 2:  barclays -> 60 + 60 = 120               hsbc -> 40 + 40 = 80            -> hsbc
-#   5th payout, counts 3/1, total 5:  barclays -> 50 + 50 = 100   hsbc -> 50 + 50 = 100   tie     -> barclays
-#
-# A partner that's down keeps its target, so it stays in the score. It just can't be picked.
+"""
+APPROACH: weighted split
+Add an optional 4th argument, split_config, so the old 3-argument calls still work.
+The loop stays the same. Only step 4, picking the partner, changes, and only on routes with a split.
+
+Route with no split: pick exactly as before.
+
+Route with a split:
+  total = payouts on this route so far, plus this one
+  For each partner that's up, pretend it gets this payout, and score it:
+    for every partner in the split (including partners that are down):
+      add up the gap between 100 x its count and its target x total
+  Pick the lowest score. On a tie, the one first in the route's list.
+  Then add one to its count, as before.
+
+Why "100 x count" and "target x total": that's the spec's percentage gap multiplied by total.
+total is the same for every candidate, so the winner doesn't change, and it's whole numbers only,
+so two equal scores really are equal (no float rounding).
+
+Example: GB/GBP split barclays 70 / hsbc 30
+  1st payout, total 1:  barclays gets it -> gaps 30 + 30 = 60   hsbc gets it -> 70 + 70 = 140   -> barclays
+  2nd payout, total 2:  barclays -> 60 + 60 = 120               hsbc -> 40 + 40 = 80            -> hsbc
+  5th payout, counts 3/1, total 5:  barclays -> 50 + 50 = 100   hsbc -> 50 + 50 = 100   tie     -> barclays
+
+A partner that's down keeps its target, so it stays in the score. It just can't be picked.
+"""
 ```
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -215,7 +220,7 @@ deviation by `total` doesn't change which one is smallest, and it leaves only in
 | Spread a down partner's target over the others | "The spec says it keeps its target." Reject |
 | Save the +1 into the counts while trying each partner | "Only the winner gets counted." Reject |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
 ### 3. Skeleton
 No new functions. Only the signature changes, so edit that line yourself:
@@ -226,7 +231,7 @@ def route_payouts(routing_tree, availability, payouts, split_config=None):
 **Say:** "`split_config` defaults to None so the old three-argument calls still work."
 
 ### 4. Prompt
-> Change the "pick a partner" step in `route_payouts` as the new comments describe. Keep everything else the same.
+> Change the "pick a partner" step in `route_payouts` as the new design describe. Keep everything else the same.
 > Integers only, no division.
 
 ### 5. Check the agent's output
@@ -288,8 +293,10 @@ def route_payouts(routing_tree, availability, payouts, split_config=None):
 ## Part 3: negative payout amounts
 
 ### 1. Read and clarify
-**Say back:** "Amounts can now be negative or zero. Split routes balance net money instead of payout counts. Routes
-without a split still balance by count."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "Amounts can now be negative or zero. Split routes balance net money instead of payout counts. Routes without a split still balance by count."
+- **Example by hand:** The spec's Sample 1, 3rd payout: barclays 500, hsbc 1000, amount -1500, split 30/70. Total = 0, so both targets are 0. Giving it to barclays leaves -1000 / 1000 (off by 2000). Giving it to hsbc leaves 500 / -500 (off by 1000). So hsbc, and nothing divides by zero.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - a partner's net volume on a route = the sum of the amounts it was sent there. Negative amounts reduce it
@@ -312,33 +319,35 @@ with no division, so a total of zero isn't a special case."
 | "Is a zero-amount payout still routed and counted?" | Edge case | Yes. Unsplit: +1 count. Split: +0 volume |
 | "Exact comparison, or is a tolerance fine?" | Amounts reach millions | Exact. 100 × deviation is always a whole number |
 
-### 2. Design in comments
+### 2. Design block
 ```python
-# APPROACH: net volume on split routes
-# Routes with a split now balance money instead of payout counts.
-# Routes without a split don't change: still by count.
-#
-# Also keep a net volume per partner, separately for each route: the sum of the amounts it was sent.
-# A negative amount lowers it.
-#
-# Route with a split:
-#   total = the route's volume so far, plus this amount (the same whoever gets it; can be 0 or negative)
-#   For each partner that's up, pretend it gets this amount, and score it:
-#     for every partner in the split:
-#       add up the gap between 100 x its volume and its target x total
-#   Pick the lowest score (ties by routing order), then add the amount to its volume.
-#
-# Why this form: it's the spec's "100 x deviation", which is always a whole number.
-# There's no dividing, so a total of 0 is just a normal case.
-#
-# Example: split barclays 30 / hsbc 70, volumes so far barclays 500 / hsbc 1000, next amount -1500
-#   total = 1500 - 1500 = 0, so both targets are 0
-#   barclays gets it -> -1000 and 1000 -> gaps 100000 + 100000 = 200000
-#   hsbc gets it     ->   500 and -500 -> gaps  50000 +  50000 = 100000   -> hsbc
+"""
+APPROACH: net volume on split routes
+Routes with a split now balance money instead of payout counts.
+Routes without a split don't change: still by count.
+
+Also keep a net volume per partner, separately for each route: the sum of the amounts it was sent.
+A negative amount lowers it.
+
+Route with a split:
+  total = the route's volume so far, plus this amount (the same whoever gets it; can be 0 or negative)
+  For each partner that's up, pretend it gets this amount, and score it:
+    for every partner in the split:
+      add up the gap between 100 x its volume and its target x total
+  Pick the lowest score (ties by routing order), then add the amount to its volume.
+
+Why this form: it's the spec's "100 x deviation", which is always a whole number.
+There's no dividing, so a total of 0 is just a normal case.
+
+Example: split barclays 30 / hsbc 70, volumes so far barclays 500 / hsbc 1000, next amount -1500
+  total = 1500 - 1500 = 0, so both targets are 0
+  barclays gets it -> -1000 and 1000 -> gaps 100000 + 100000 = 200000
+  hsbc gets it     ->   500 and -500 -> gaps  50000 +  50000 = 100000   -> hsbc
+"""
 ```
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -346,14 +355,14 @@ with no division, so a total of zero isn't a special case."
 | `abs(amount)` | "A reversal must lower the volume." Reject |
 | Switch unsplit routes to volume too | "The spec says they stay by count." Reject |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
 ### 3. Skeleton
 Nothing to add. The signature is the same as before, and the change is inside the split branch.
 **Say:** "No new functions or arguments. Only the split branch changes, from counts to volumes."
 
 ### 4. Prompt
-> Change only the split-route branch of `route_payouts` as the new comments describe. Unsplit routes keep using
+> Change only the split-route branch of `route_payouts` as the new design describe. Unsplit routes keep using
 > counts. Integers only, no division.
 
 ### 5. Check the agent's output

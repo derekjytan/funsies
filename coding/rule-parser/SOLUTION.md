@@ -3,12 +3,12 @@
 **Setting:** HackerRank, a blank editor, and an AI agent writes the code (see [../README.md](../README.md) for the
 rubric). Each part below covers only **that part**, the way you'd see it in the interview:
 
-1. **Read and clarify:** what to say back, the rules, and a table of clarifying questions (why each matters, and the answer).
-2. **Design in comments:** a `#` comment block you type in the editor while you talk it through. It's your plan,
+1. **Read and clarify:** confirm you understand the problem (in your words, plus an example by hand), then the rules, and a table of clarifying questions (why each matters, and the answer).
+2. **Design block:** a plain-English design inside `""" """` at the top of the file, typed while you talk it through. It's your plan,
    with short examples. Then you run it past the agent (no code yet) and decide what to take. It becomes the agent's spec.
-3. **Skeleton:** under the comments, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
+3. **Skeleton:** under the design, type the empty functions yourself (`def ...:` with `pass`). It's a few lines,
    and it fixes the names and signatures so the agent only fills in the bodies.
-4. **Prompt:** one line telling the agent to fill in the skeleton by following your comments.
+4. **Prompt:** one line telling the agent to fill in the skeleton by following your design.
 5. **Check the agent's output:** the mistakes to catch, and what to say.
 6. **Test:** your own cases, with the expected output next to each.
 7. **Reference code:** passes the tests, so you can judge the agent's version against it.
@@ -20,8 +20,10 @@ rubric). Each part below covers only **that part**, the way you'd see it in the 
 ## Part 1: flag rules
 
 ### 1. Read and clarify (no agent yet)
-**Say back:** "Rules are checked in the order they were added. The first rule whose condition is true decides ACCEPT
-or BLOCK, and if none match it's ACCEPT. A condition is just a field name, true if the field is there and truthy."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "Rules are checked in the order they were added. The first rule whose condition is true decides ACCEPT or BLOCK, and if none match it's ACCEPT. A condition is just a field name, true if the field is there and truthy."
+- **Example by hand:** Rules `BLOCK if fraud_flag`, then `ACCEPT if trusted_partner`. A transaction with both set gives BLOCK, because rule 1 is checked first and decides. One with neither gives ACCEPT, the default. One with `fraud_flag: 0` also gives ACCEPT, because 0 isn't truthy.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules (you'll test each one):
 - first match wins, in insertion order
@@ -42,37 +44,39 @@ Rules (you'll test each one):
 | "Can `add_rule` be called again after evaluating?" | Rules out precomputing anything | Assume yes. The list is read on every evaluate, so it just works |
 | "Roughly how many rules and transactions?" | Tells you whether a plain loop is fast enough | Not given. Assume small, and say a loop over the rules is fine |
 
-### 2. Design in comments (type this, and talk through it)
+### 2. Design block (type this at the top of the file, and talk through it)
 ```python
-# APPROACH
-# A rule looks like "<ACTION> if <CONDITION>". For now the condition is one field name.
-#
-# RuleProcessor keeps a list of rules, each stored as (action, field), in the order they were added.
-#
-# add_rule(rule):
-#   Trim the rule and split it into 3 pieces on whitespace: action, "if", field.
-#   (Split on whitespace, not on the text " if ", so a field like verified_identifier stays whole.)
-#   Store the action in upper case, because keywords ignore case. Keep the field as written.
-#   e.g. "  block IF fraud_flag "  ->  stores (BLOCK, fraud_flag)
-#
-# evaluate(transaction):
-#   Go through the rules in order. A rule matches when its field is in the transaction
-#   and its value is truthy. The first match decides: return its action.
-#   If nothing matches, return ACCEPT.
-#   e.g. rules: BLOCK if fraud_flag, then ACCEPT if trusted_partner
-#     fraud_flag true, trusted_partner true  -> rule 1 matches              -> BLOCK
-#     only trusted_partner true              -> rule 1 missing, rule 2 hits -> ACCEPT
-#     fraud_flag is 0                        -> 0 is falsy, nothing hits    -> ACCEPT (the default)
-#
-# process(transactions): evaluate each one, return the list of results.
-#
-# Keep it small: no regex, no extra classes, no input validation.
+"""
+APPROACH
+A rule looks like "<ACTION> if <CONDITION>". For now the condition is one field name.
+
+RuleProcessor keeps a list of rules, each stored as (action, field), in the order they were added.
+
+add_rule(rule):
+  Trim the rule and split it into 3 pieces on whitespace: action, "if", field.
+  (Split on whitespace, not on the text " if ", so a field like verified_identifier stays whole.)
+  Store the action in upper case, because keywords ignore case. Keep the field as written.
+  e.g. "  block IF fraud_flag "  ->  stores (BLOCK, fraud_flag)
+
+evaluate(transaction):
+  Go through the rules in order. A rule matches when its field is in the transaction
+  and its value is truthy. The first match decides: return its action.
+  If nothing matches, return ACCEPT.
+  e.g. rules: BLOCK if fraud_flag, then ACCEPT if trusted_partner
+    fraud_flag true, trusted_partner true  -> rule 1 matches              -> BLOCK
+    only trusted_partner true              -> rule 1 missing, rule 2 hits -> ACCEPT
+    fraud_flag is 0                        -> 0 is falsy, nothing hits    -> ACCEPT (the default)
+
+process(transactions): evaluate each one, return the list of results.
+
+Keep it small: no regex, no extra classes, no input validation.
+"""
 ```
 **Say:** "Each rule is stored as a pair, so evaluating is just a loop that returns on the first match. Looking the
 field up with a default of nothing covers both 'missing' and 'falsy' in one check."
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -81,9 +85,9 @@ field up with a default of nothing covers both 'missing' and 'falsy' in one chec
 | "The string `'false'` would count as true" | Check it against the spec: truthy, so yes, that's correct. Add it as a test |
 | A `Rule` class or an enum for actions | "A tuple per rule is enough." Reject |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
-### 3. Skeleton (type it yourself, under the comments)
+### 3. Skeleton (type it yourself, under the design)
 ```python
 class RuleProcessor:
     def __init__(self):
@@ -102,18 +106,18 @@ class RuleProcessor:
 starts."
 
 ### 4. Prompt
-> Fill in the skeleton by following the comments above exactly. Keep the names and signatures. Nothing beyond what
-> the comments describe.
+> Fill in the skeleton by following the design above exactly. Keep the names and signatures. Nothing beyond what
+> the design describes.
 
 ### 5. Check the agent's output
 | If you see | Problem | Say |
 |---|---|---|
-| `rule.split(" if ")` | Breaks on `IF`, on extra spaces, and on `verified_identifier` | "Split on whitespace at most twice, like the comment says." |
+| `rule.split(" if ")` | Breaks on `IF`, on extra spaces, and on `verified_identifier` | "Split on whitespace at most twice, like the design says." |
 | `condition in transaction` | Ignores truthiness: `{"fraud_flag": False}` would BLOCK | "Present **and** truthy. Use `.get()`." |
 | `== True` | `1` and `"yes"` should count as true | "Truthy, not equal to True." |
 | `.lower()` on the condition | Field names are case-sensitive | "Only the keywords are case-insensitive." |
 | No `.strip()` | `'  BLOCK   if   fraud_flag  '` leaves `'fraud_flag  '` | Fix it yourself: add `.strip()` |
-| A `Rule` class, an enum, input checks | More than the comments asked for | "Keep it as a list of tuples." |
+| A `Rule` class, an enum, input checks | More than the design asked for | "Keep it as a list of tuples." |
 
 ### 6. Test (put this under the code)
 ```python
@@ -157,8 +161,10 @@ class RuleProcessor:
 ## Part 2: comparisons and AND / OR
 
 ### 1. Read and clarify
-**Say back:** "Conditions can now compare a field with a number or a quoted string, and conditions can be joined with
-AND / OR, evaluated strictly left to right with no precedence. Flags still work."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "Conditions can now compare a field with a number or a quoted string, and conditions can be joined with AND / OR, evaluated strictly left to right with no precedence. Flags still work."
+- **Example by hand:** `BLOCK if trusted_partner OR fraud_flag AND amount > 100`, with `trusted_partner` true and `amount` 50. Left to right: true OR false = true, then true AND (50 > 100 is false) = false. So no match: ACCEPT. Normal precedence would give BLOCK, so this example is worth saying out loud.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - operators `=  !=  >  <  >=  <=` (a single `=`, not `==`)
@@ -184,52 +190,54 @@ precedence or Python's `eval`."
 | "Can a string contain a quote character?" | Would need escape handling | Not mentioned. Assume no |
 | "Are string comparisons case-sensitive?" | Decides whether to lower-case values | Yes, case-sensitive |
 
-### 2. Design in comments
-Keep the Part 1 class, and add this under the old approach:
+### 2. Design block
+Keep the Part 1 class, and add this design under the Part 1 design:
 ```python
-# APPROACH: comparisons + AND / OR
-# Two steps: split the condition into tokens, then evaluate the tokens left to right.
-#
-# tokenize(text): walk the text one character at a time and build a list of tokens.
-#   - a space: skip it
-#   - a quote: a string. Take everything up to the closing quote as ONE token, keeping the quotes,
-#     so 'Black and Decker' stays one token and we can still tell it's a string later
-#   - = ! < or >: an operator. If the next character is =, it's part of it (>=, <=, !=)
-#   - anything else is a word (a field, a number, AND, OR). It ends at a space, a quote or an operator
-#   e.g. merchant = 'Black and Decker' OR amount>=99.5
-#     -> merchant | = | 'Black and Decker' | OR | amount | >= | 99.5
-#
-# add_rule: store the condition's tokens instead of the raw text.
-#
-# Evaluating the tokens, STRICTLY LEFT TO RIGHT (no AND-before-OR):
-#   Read the first condition. That's the running result.
-#   While there are tokens left: read AND or OR (any case), read the next condition,
-#   and combine it with the running result.
-#   e.g. trusted_partner OR fraud_flag AND amount > 100, with trusted_partner true and amount 50
-#     true OR false = true, then true AND (50 > 100 is false) = false -> no match
-#     (normal precedence would say true OR (...) = true, which is wrong here)
-#
-# Reading one condition (it also tells the loop where the next token starts):
-#   - if the token after it is an operator, it's a comparison: 3 tokens, e.g. amount > 100
-#   - otherwise it's a flag, like Part 1: 1 token
-#
-# Turning a token into a value:
-#   - quoted -> the text without quotes      - a number -> a number (99.5 is allowed)
-#   - anything else is a field -> its value in the transaction, or nothing if it's missing
-#   Both sides of a comparison go through this, so 'RU' = country works like country = 'RU'.
-#
-# Comparing: get both values.
-#   - if either is missing -> false, even for !=
-#   - if the types can't be compared (e.g. 'big' > 10000) -> false, don't crash
-#   e.g. country != 'US' with no country in the transaction -> false
-#
-# No eval, no regex, no new classes.
+"""
+APPROACH: comparisons + AND / OR
+Two steps: split the condition into tokens, then evaluate the tokens left to right.
+
+tokenize(text): walk the text one character at a time and build a list of tokens.
+  - a space: skip it
+  - a quote: a string. Take everything up to the closing quote as ONE token, keeping the quotes,
+    so 'Black and Decker' stays one token and we can still tell it's a string later
+  - = ! < or >: an operator. If the next character is =, it's part of it (>=, <=, !=)
+  - anything else is a word (a field, a number, AND, OR). It ends at a space, a quote or an operator
+  e.g. merchant = 'Black and Decker' OR amount>=99.5
+    -> merchant | = | 'Black and Decker' | OR | amount | >= | 99.5
+
+add_rule: store the condition's tokens instead of the raw text.
+
+Evaluating the tokens, STRICTLY LEFT TO RIGHT (no AND-before-OR):
+  Read the first condition. That's the running result.
+  While there are tokens left: read AND or OR (any case), read the next condition,
+  and combine it with the running result.
+  e.g. trusted_partner OR fraud_flag AND amount > 100, with trusted_partner true and amount 50
+    true OR false = true, then true AND (50 > 100 is false) = false -> no match
+    (normal precedence would say true OR (...) = true, which is wrong here)
+
+Reading one condition (it also tells the loop where the next token starts):
+  - if the token after it is an operator, it's a comparison: 3 tokens, e.g. amount > 100
+  - otherwise it's a flag, like Part 1: 1 token
+
+Turning a token into a value:
+  - quoted -> the text without quotes      - a number -> a number (99.5 is allowed)
+  - anything else is a field -> its value in the transaction, or nothing if it's missing
+  Both sides of a comparison go through this, so 'RU' = country works like country = 'RU'.
+
+Comparing: get both values.
+  - if either is missing -> false, even for !=
+  - if the types can't be compared (e.g. 'big' > 10000) -> false, don't crash
+  e.g. country != 'US' with no country in the transaction -> false
+
+No eval, no regex, no new classes.
+"""
 ```
 **Say:** "The tokenizer is the part that makes quoted strings safe: once `'Black and Decker'` is one token, its 'and'
 can never be read as AND. The running `result` is exactly what left to right means."
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -238,10 +246,10 @@ can never be read as AND. The running `result` is exactly what left to right mea
 | Split on spaces to tokenize | "`'Black and Decker'` would become 3 tokens." Reject |
 | "What about escaped quotes inside strings?" | Good question: ask the interviewer, then decide (assume none) |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
 ### 3. Skeleton
-One empty function per step in the comments, under the class. Each returns what the loop needs:
+One empty function per step in the design, under the class. Each returns what the loop needs:
 ```python
 def tokenize(text):
     pass  # -> list of token strings
@@ -263,10 +271,10 @@ token (a flag) or three (a comparison)."
 
 ### 4. Prompt
 Two steps, checking each one:
-> Fill in only `tokenize`, following the comments. Nothing else yet.
+> Fill in only `tokenize`, following the design. Nothing else yet.
 
-Check it: `print(tokenize("merchant = 'Black and Decker' OR amount>=99.5"))` should match the example in the comments.
-> Now fill in the rest of the skeleton, and change `add_rule` and `evaluate` to use it, as the comments describe.
+Check it: `print(tokenize("merchant = 'Black and Decker' OR amount>=99.5"))` should match the example in the design.
+> Now fill in the rest of the skeleton, and change `add_rule` and `evaluate` to use it, as the design describes.
 > Strictly left to right, and no eval.
 
 ### 5. Check the agent's output
@@ -280,7 +288,7 @@ Check it: `print(tokenize("merchant = 'Black and Decker' OR amount>=99.5"))` sho
 | `int(token)` | Crashes on `99.5` | "Use `float`." |
 | No `try` around the comparison | `'big' > 10000` crashes | "A type mismatch is false." |
 | `==` in the operator list | The spec uses `=` | "The operator is a single `=`." |
-| A Token class, an AST, a Parser class | Not in the plan | "Plain string tokens and small functions, as in the comments." |
+| A Token class, an AST, a Parser class | Not in the plan | "Plain string tokens and small functions, as in the design." |
 
 ### 6. Test
 ```python
@@ -402,8 +410,10 @@ def compare(left, op, right, transaction):
 ## Part 3: parentheses
 
 ### 1. Read and clarify
-**Say back:** "Parentheses group conditions and can nest. Outside a group it's still left to right. Parentheses
-inside a quoted string are just characters."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "Parentheses group conditions and can nest. Outside a group it's still left to right. Parentheses inside a quoted string are just characters."
+- **Example by hand:** `BLOCK if trusted_partner OR (fraud_flag AND amount > 100)`, with `fraud_flag` true and `amount` 50. The group first: true AND false = false. Then false OR false = false. So ACCEPT.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - `trusted_partner OR (fraud_flag AND amount > 100)`: the group is worked out first, as one value
@@ -424,30 +434,32 @@ so their parentheses never reach the evaluator."
 | "Can a rule start with a group, or be only a group, like `BLOCK if (a OR b)`?" | The group can't assume a field comes first | Yes, both |
 | "Parentheses inside a string, like `'Toys (R) Us'`, are just text?" | The tokenizer must read quotes first | Yes |
 
-### 2. Design in comments
+### 2. Design block
 ```python
-# APPROACH: parentheses
-# A group in parentheses is just one more kind of condition. Three small changes; everything else stays.
-#
-# 1. Tokenizing: ( and ) are tokens of their own, and a word ends at them.
-#    e.g. (fraud_flag AND amount > 100)  ->  ( | fraud_flag | AND | amount | > | 100 | )
-#    'Toys (R) Us' is still one token, because the quote is read first.
-#
-# 2. The left-to-right loop now also stops at a ). It says where it stopped.
-#    For a whole rule, run the loop from the start.
-#
-# 3. Reading one condition: if the token is (, run the left-to-right loop on what's inside.
-#    Its answer is this condition's value. Then skip the ) it stopped at.
-#
-#   e.g. trusted_partner OR (fraud_flag AND amount > 100), with fraud_flag true and amount 50
-#     trusted_partner is missing -> false
-#     OR, then a ( -> inside: true AND (50 > 100 is false) = false, stop at the )
-#     false OR false = false -> no match -> ACCEPT
-#   Nested groups work too: the loop reads a condition, the condition finds a (, and runs the loop again.
+"""
+APPROACH: parentheses
+A group in parentheses is just one more kind of condition. Three small changes; everything else stays.
+
+1. Tokenizing: ( and ) are tokens of their own, and a word ends at them.
+   e.g. (fraud_flag AND amount > 100)  ->  ( | fraud_flag | AND | amount | > | 100 | )
+   'Toys (R) Us' is still one token, because the quote is read first.
+
+2. The left-to-right loop now also stops at a ). It says where it stopped.
+   For a whole rule, run the loop from the start.
+
+3. Reading one condition: if the token is (, run the left-to-right loop on what's inside.
+   Its answer is this condition's value. Then skip the ) it stopped at.
+
+  e.g. trusted_partner OR (fraud_flag AND amount > 100), with fraud_flag true and amount 50
+    trusted_partner is missing -> false
+    OR, then a ( -> inside: true AND (50 > 100 is false) = false, stop at the )
+    false OR false = false -> no match -> ACCEPT
+  Nested groups work too: the loop reads a condition, the condition finds a (, and runs the loop again.
+"""
 ```
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -455,7 +467,7 @@ so their parentheses never reach the evaluator."
 | Find the matching `)` by counting on the raw text | "That breaks on `'Toys (R) Us'`. Work on tokens." Reject |
 | "Make sure the `)` is skipped after a group" | Accept: it's already in the plan, so point to the line |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
 ### 3. Skeleton
 One new function. The left-to-right loop moves into it:
@@ -466,7 +478,7 @@ def expression(tokens, i, transaction):
 **Say:** "It returns where it stopped, the same way `condition` does, so a group can skip past its `)`."
 
 ### 4. Prompt
-> Fill in `expression` and make the other two changes in the comments (`tokenize`, and the group case in
+> Fill in `expression` and make the other two changes in the design (`tokenize`, and the group case in
 > `condition`). Don't change anything else, and don't add a parser class.
 
 ### 5. Check the agent's output
@@ -530,8 +542,10 @@ def condition(tokens, i, transaction):
 ## Part 4: NOT and IN
 
 ### 1. Read and clarify
-**Say back:** "NOT negates the single thing right after it: a flag, a comparison or a group. It binds tighter than
-AND/OR. IN checks whether a field's value is in a list of literals."
+**Confirm the problem first, before any questions.** Say it back, walk an example through by hand, then check:
+- **In my words:** "NOT negates the single thing right after it: a flag, a comparison or a group. It binds tighter than AND/OR. IN checks whether a field's value is in a list of literals."
+- **Example by hand:** `BLOCK if NOT verified AND amount > 1000`, with `verified` false and `amount` 5000. NOT covers only `verified`: NOT false = true, then true AND true = true. So BLOCK. With `amount` 10 it's ACCEPT.
+- **Then ask:** "Is that how you read it?" Fix any misunderstanding now, before it turns into code.
 
 Rules:
 - `NOT verified AND amount > 1000` = `(NOT verified) AND amount > 1000`
@@ -551,29 +565,31 @@ Rules:
 | "Can an IN list have one item, mix strings and numbers, or be empty?" | Decides the list parsing | One item and mixed: yes. Empty: not mentioned, assume no |
 | "Can NOT repeat, like `NOT NOT fraud_flag`?" | NOT must handle another NOT after it | Yes |
 
-### 2. Design in comments
+### 2. Design block
 ```python
-# APPROACH: NOT and IN
-# Both are new kinds of condition. The AND / OR loop doesn't change.
-#
-# 1. Tokenizing: a comma is a token of its own too, like ( and ).
-#    e.g. merchant IN ('A', 'B')  ->  merchant | IN | ( | 'A' | , | 'B' | )
-#
-# 2. Reading one condition, checked FIRST: if the token is NOT (any case),
-#    read just the ONE condition after it and flip its answer.
-#    Only one condition, not the rest of the rule, so NOT binds tighter than AND / OR.
-#    e.g. NOT verified AND amount > 1000  ->  (NOT verified), then the AND loop carries on as usual
-#    e.g. NOT NOT fraud_flag  ->  the condition after the first NOT is another NOT, which works the same way
-#
-# 3. Reading one condition, checked NEXT (before the group check): if the token after it is IN (any case),
-#    look up the field, then turn every token between ( and ) into a value, skipping the commas.
-#    True if the field exists and its value is in that list. Continue after the ).
-#    e.g. amount IN (100, 99.5) with amount 100 -> true (100 equals 100.0)
-#    It has to come before the group check, or the list would be read as a group of conditions.
+"""
+APPROACH: NOT and IN
+Both are new kinds of condition. The AND / OR loop doesn't change.
+
+1. Tokenizing: a comma is a token of its own too, like ( and ).
+   e.g. merchant IN ('A', 'B')  ->  merchant | IN | ( | 'A' | , | 'B' | )
+
+2. Reading one condition, checked FIRST: if the token is NOT (any case),
+   read just the ONE condition after it and flip its answer.
+   Only one condition, not the rest of the rule, so NOT binds tighter than AND / OR.
+   e.g. NOT verified AND amount > 1000  ->  (NOT verified), then the AND loop carries on as usual
+   e.g. NOT NOT fraud_flag  ->  the condition after the first NOT is another NOT, which works the same way
+
+3. Reading one condition, checked NEXT (before the group check): if the token after it is IN (any case),
+   look up the field, then turn every token between ( and ) into a value, skipping the commas.
+   True if the field exists and its value is in that list. Continue after the ).
+   e.g. amount IN (100, 99.5) with amount 100 -> true (100 equals 100.0)
+   It has to come before the group check, or the list would be read as a group of conditions.
+"""
 ```
 
 **Then run it past the agent (no code yet).** This is the "in partnership with the AI" part: it reviews your plan, and you decide what to take.
-> Here's my plan in the comments above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
+> Here's my plan in the design above. Don't write code yet. Is anything unclear, or is there a case it gets wrong? Don't suggest extra features.
 
 | If it suggests | Your call, out loud |
 |---|---|
@@ -581,14 +597,14 @@ Rules:
 | Parse IN with a regex on the raw text | "We already have tokens." Reject |
 | "IN must be checked before the group check" | Accept: it's in the plan, and it's why the order matters |
 
-If you take a suggestion, update the comments first, so the comments are still the spec.
+If you take a suggestion, update the design first, so it's still the spec.
 
 ### 3. Skeleton
 Nothing to add. NOT and IN are new cases inside `condition`, and the comma is a change in `tokenize`.
 **Say:** "No new functions. Both are just new kinds of condition."
 
 ### 4. Prompt
-> Make the changes in the comments: the comma in `tokenize`, then the NOT and IN cases at the top of `condition`,
+> Make the changes in the design: the comma in `tokenize`, then the NOT and IN cases at the top of `condition`,
 > in that order. Don't change anything else.
 
 ### 5. Check the agent's output
