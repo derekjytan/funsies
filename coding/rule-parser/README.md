@@ -27,25 +27,8 @@ Build `RuleProcessor`:
 
 Evaluation rules (all parts):
 
-* Rules run in insertion order. The FIRST rule whose condition is true decides the outcome; later rules are not evaluated.
-* If no rule matches, the outcome is "ACCEPT".
-* A field missing from the transaction makes that condition false.
-* Keywords (ACCEPT, BLOCK, if, AND, OR, NOT, IN) are case-insensitive. Field names and string values are case-sensitive.
-* Input is guaranteed well-formed.
-
-## Part 1: flag rules
-
-A condition is a single field name. It is true when the field is present and truthy.
-
-    BLOCK if fraud_flag
-    ACCEPT if trusted_partner
-
-## Example
-
-    p = RuleProcessor()
-    p.add_rule("BLOCK if fraud_flag")
-    p.add_rule("ACCEPT if trusted_partner")
-
-    p.evaluate({"fraud_flag": True, "trusted_partner": True})   ->  'BLOCK'
-    p.evaluate({"trusted_partner": True})                       ->  'ACCEPT'
-    p.evaluate({"amount": 20})                                  ->  'ACCEPT'
+- Rules run in insertion order. The FIRST rule whose condition is true decides the outcome; later rules are not evaluated.
+- If no rule matches, the outcome is "ACCEPT".
+- A field missing from the transaction makes that condition false.
+- Keywords (ACCEPT, BLOCK, if, AND, OR, NOT, IN) are case-insensitive. Field names and string values are case-sensitive.
+- Input is guaranteed well-formed.

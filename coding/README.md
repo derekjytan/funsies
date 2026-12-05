@@ -16,31 +16,51 @@ test it.** Practice problems: [rule-parser/](rule-parser/) and [payout-routing/]
 ## The loop, for every part
 1. **Read and clarify (2–3 min, without the agent).** Say the problem back in a sentence. List the rules and edge
    cases you see in the text. Ask the interviewer about anything ambiguous.
-2. **Design first, out loud.** Decide the data structures, the functions and what each one returns. Say it in two or
-   three sentences before writing a prompt.
-3. **Prompt with constraints.** Give the exact signature (the editor is blank, so the agent doesn't know it), your
-   names and your approach. Say what **not** to do: "Only this part. No eval/regex. No extra classes. No input
-   validation." Ask for one piece at a time.
-4. **Review before running.** Go through the code line by line against your rules list. Look for:
+2. **Design in `#` comments, out loud.** In the blank editor, type the plan as a comment block while you explain it.
+   Write it in plain English, like pseudocode, **not code**. The agent writes the code; you describe the logic.
+   ```python
+   # APPROACH
+   # What we keep track of, and why (e.g. a count per partner, separately for each route)
+   # function_name(inputs): what it does
+   #   1. first step, in words
+   #   2. the tricky rule, spelled out (e.g. "on a tie, the one first in the list")
+   #   e.g. a short input -> what happens at each step -> the output
+   # Keep it small: no X, no Y.
+   ```
+   - Use the exact signature from the problem, because the editor is blank and the agent doesn't know it.
+   - Add one short worked example per function. It proves to you (and the interviewer) that the logic is right
+     before any code exists, and it shows the agent exactly what you mean.
+   - Design **only the current part**. You don't know what comes next, so don't build for it.
+3. **Type the skeleton yourself.** Under the comments, write the empty functions with the exact names and
+   signatures, and a `pass` in each:
+   ```python
+   def function_name(inputs):
+       pass  # -> what it returns
+   ```
+   It takes a few seconds, it shows you own the structure, and the agent can't rename or reshape things.
+4. **Prompt: "Fill in the skeleton by following the comments above exactly. Nothing beyond what they describe."**
+   The comments are the spec. For a bigger part, ask for one function at a time and check each one.
+5. **Review before running.** Go through the code line by line against your rules list. Look for:
    - something the spec didn't ask for
    - something the spec asked for that's missing
    - your design changed without asking
    - a hidden assumption
 
    Say what you find.
-5. **Test.** Add a small `if __name__ == "__main__":` block with the spec's example plus your own edge cases, with
+6. **Test.** Add a small `if __name__ == "__main__":` block with the spec's example plus your own edge cases, with
    the expected output written next to each. Run it, then run the provided tests.
-6. **Debug systematically.** When something fails:
+7. **Debug systematically.** When something fails:
    1. Read the failing input.
    2. Say what you expected and why.
    3. Reduce it to the smallest case that fails.
    4. Print the intermediate value, e.g. the tokens.
    5. Fix it. If the fix is one line, type it yourself and say why.
-7. **Next part: re-plan, don't rewrite.** Ask "does my structure still fit?", then tell the agent exactly which
+8. **Next part: re-plan, don't rewrite.** Ask "does my structure still fit?", then tell the agent exactly which
    function changes and what stays the same.
 
 ## Phrases that show the rubric
 - "Before I prompt, here's the structure I want…"
+- "I'll type the empty functions myself so the names and signatures are fixed."
 - "Only implement Part 1. Don't handle comparisons yet."
 - "This doesn't match the spec: it says left to right, and you've used normal AND/OR precedence."
 - "That's more than we need. Remove the class hierarchy and keep it as one function."
@@ -51,5 +71,6 @@ test it.** Practice problems: [rule-parser/](rule-parser/) and [payout-routing/]
 - The tests run with `python3 run_tests.py N` for Parts 1..N. Only open `parts/partN.md` once the previous part passes.
 - `payout-routing/CLAUDE.md` makes Claude act like the in-editor assistant: it reads only what you name, does exactly
   what you ask, and keeps replies short. Practise by driving it, and don't let it solve the problem for you.
-- Each `SOLUTION.md` has, for every part: what to clarify, the design to say out loud, a prompt to give the agent,
-  what to check in its output, your own tests, and reference code to judge the agent's output against.
+- Each `SOLUTION.md` covers one part at a time, with no mention of later parts: what to clarify, the design as a `#`
+  comment block with short examples (which is also the prompt), the `def ...: pass` skeleton you type, what to check in the agent's output, your own tests,
+  and reference code to judge the agent's output against.
