@@ -254,28 +254,7 @@ class TemplateLookup(TemplateCollection):
                 # on POSIX and cannot be used.
                 dir = dir.replace(os.path.sep, posixpath.sep)
                 srcfile = posixpath.normpath(posixpath.join(dir, u))
-                # BUG 1 (test_directory_lookup, test_multi_directory_lookup_with_conflicting_names)
-                #
-                # original buggy line:
-                # if os.path.exists(srcfile):
-                #     return self._load(srcfile, uri)
-                #
-                # how i found it: traceback ends in IsADirectoryError on open(), and the
-                # path is test/templates/subdir, which is a folder. cmd+clicked the
-                # lookup.py line in the traceback (the return self._load(...) below)
-                # and put the breakpoint on the if right above it, then right-clicked
-                # the test's play button -> debug test. in the debug console
-                # os.path.exists(srcfile) was
-                # True and so was os.path.isdir(srcfile), and F10 went straight into
-                # _load. so this if is where we decide a folder counts as a template.
-                #
-                # fix: exists() is true for folders too, but we only want to load files.
-                # isfile() skips the folder, the loop moves on to the next directory, and
-                # if nothing matches we hit the raise TopLevelLookupException below,
-                # which is exactly what the test expects. same thing fixes the
-                # conflicting names test, since subdir/foo.html is a folder and the real
-                # foo.html lives in othersubdir.
-                if os.path.isfile(srcfile):
+                if os.path.exists(srcfile):
                     return self._load(srcfile, uri)
 
             raise exceptions.TopLevelLookupException(

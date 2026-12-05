@@ -668,30 +668,6 @@ class SourceGenerator(NodeVisitor):
     def visit_NameConstant(self, node):
         self.write(str(node.value))
 
-    # BUG 3 (test_ast.py::AstParseTest::test_expr_generate)
-    #
-    # original bug: this method just didn't exist.
-    #
-    # how i found it: no crash, just wrong output.
-    #   expected: repr(lambda x, y: (x + y))
-    #   actual:   repr(lambda , : (x + y))
-    # the commas are there and x + y in the body is fine, so only the argument
-    # names go missing. the test does parse -> ExpressionGenerator -> text, so i
-    # cmd+clicked ExpressionGenerator -> SourceGenerator and found write(), which
-    # every piece of output goes through. conditional breakpoint in write on
-    # x == 'lambda ', and the call stack showed visit_Lambda -> signature().
-    # watched ''.join(self.result) (copied from value()) and F10 over
-    # self.visit(arg) didn't change it. arg is an ast.arg node and arg.arg is 'x',
-    # so the name is in the tree. F11 into visit(): f = None. cmd+clicked
-    # get_visitor, it looks up 'visit_' + node.__class__.__name__ -> 'visit_arg',
-    # and cmd+f "def visit_arg" found nothing. so it fell back to generic_visit,
-    # which only walks child AST nodes, and the name is a plain string, so
-    # nothing got written.
-    #
-    # fix: add the missing visitor. an arg node keeps its name in .arg, so just
-    # write that.
-    def visit_arg(self, node):
-        self.write(node.arg)
 
     def visit_Str(self, node):
         self.write(repr(node.s))

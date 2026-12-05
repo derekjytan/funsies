@@ -9,8 +9,8 @@ with the bugs put back. It follows the rules in [../README.md](../README.md).
 - Every pause says **what the code there does**, and each bug has **How the code works** (the story of the code
   path) before **The bug, explained** and **The fix, explained**.
 
-> **State of this folder:** all three fixes are in place (`414 passed`). At each fix site, a `# BUG N` comment
-> keeps the original code. To practise, swap a fix back for the commented-out original.
+> **State of this folder:** the three bugs are in place (`11 failed`), ready to practise. The fixed version, with
+> `# BUG N` notes at each fix site, is in git commit `dfef2ef`.
 > Line numbers below are from the buggy run. In your copy, use whatever **your** traceback prints.
 
 ## Setup (interview: unzip, open the folder on its own)
@@ -63,18 +63,18 @@ python -m pytest test/test_lookup.py::LookupTest::test_directory_lookup
 E   IsADirectoryError: [Errno 21] Is a directory: '.../test/templates/subdir'
 mako/util.py:384        fp = open(path, mode)
 mako/template.py:412    _compile_from_file
-mako/lookup.py:329      _load
-mako/lookup.py:269      return self._load(srcfile, uri)       ← in get_template
+mako/lookup.py:318      _load
+mako/lookup.py:258      return self._load(srcfile, uri)       ← in get_template
 test/test_lookup.py:42  self.assertRaises(exceptions.TopLevelLookupException, tl.get_template, "/subdir")
 ```
 - **Bottom line:** it called `open()` on a **folder** (`subdir`).
 - **Path:** test → `get_template` → `_load` → `open`. `util.py` and `template.py` just open whatever path they're given.
-  `lookup.py:269` is where mako **chose** to load this path.
+  `lookup.py:258` is where mako **chose** to load this path.
 - The `KeyError: '/subdir'` printed above it ("during handling of the above exception") is just a cache miss.
   It's what sends the code into the `except KeyError:` branch that searches the folders.
 
 **Say:** "It tried to `open()` a folder as if it were a template file. The last place mako decided anything is
-`lookup.py:269`, where it chose to load it."
+`lookup.py:258`, where it chose to load it."
 
 ### Step 2: Read the test (it's the spec)
 **Why:** I need to know what *should* have happened before I can say what's wrong.
@@ -89,13 +89,13 @@ def test_directory_lookup(self):
 not be opened. So somewhere the code decided this folder was a template. I want to find that decision."
 
 ### Pause 1: Why did it decide the folder was a template?
-**Where we are:** mako opened a folder. The last mako line before loading is `lookup.py:269`.
+**Where we are:** mako opened a folder. The last mako line before loading is `lookup.py:258`.
 
 **Question:** what check did this path pass to get loaded, and why did a folder pass it? If I find the check, I've
 found the decision. Everything after it (`_load`, `open`) just does what it's told.
 
 **Get there:**
-1. Cmd+click `mako/lookup.py:269` in the terminal. It opens on `return self._load(srcfile, uri)`.
+1. Cmd+click `mako/lookup.py:258` in the terminal. It opens on `return self._load(srcfile, uri)`.
 2. Look at the line **just above it**: `if os.path.exists(srcfile):`. That `if` is what let us reach the `return`, so
    it's the decision. Click left of the `if` line number (a red dot appears).
 3. In `test/test_lookup.py`, **right-click the ▶ next to `def test_directory_lookup` → Debug Test**. No condition
@@ -185,7 +185,7 @@ the template's name gets opened like a file and crashes, and the search never ge
 
 **Connecting the pieces:**
 1. **Symptom:** `IsADirectoryError` from `open()` on `.../test/templates/subdir`. `open()` can't read a folder.
-2. **Traceback:** `open` ← `_compile_from_file` ← `_load` ← `get_template` (`lookup.py:269`). Everything below
+2. **Traceback:** `open` ← `_compile_from_file` ← `_load` ← `get_template` (`lookup.py:258`). Everything below
    `get_template` just opens whatever path it's given, so the choice was made in `get_template`.
 3. **Pause 1:** the line before the `return self._load(...)` is `if os.path.exists(srcfile):`.
    - `srcfile` was the folder.
@@ -240,7 +240,7 @@ That second pause is the proof that the loop now reaches the second folder. Then
 ### Bug 1 summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
-| 1 | Why was a folder loaded? | traceback `lookup.py:269` → the `if` right above | `exists()` is True for folders | same in the other test? |
+| 1 | Why was a folder loaded? | traceback `lookup.py:258` → the `if` right above | `exists()` is True for folders | same in the other test? |
 | 2 | Does it block the second folder? | same red dot, Debug Test on this test | crashes in `subdir`, never pauses for `othersubdir` | what's False for folders? → `isfile` |
 
 ---
