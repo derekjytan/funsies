@@ -1,9 +1,10 @@
 # requests bug squash: walkthrough and solution
 
 One planted bug, **2 failing tests**: a file-like request body isn't rewound before a 307 redirect resends it.
-Everything below is real output from the original code (commit `796f420`, bug in), and line numbers refer to that
-code. This folder now has the fix, so the suite shows `391 passed`. The four fix sites are commented as
-`BUG FIX part 1–4 of 4`, and part 1 in `sessions.py` has the full story.
+Everything below is real output from the original code, and line numbers match this folder.
+
+> **State of this folder:** the bug is in place (`2 failed, 211 passed` in `tests/test_requests.py`), ready to practise.
+> The fixed version, with `BUG FIX part 1–4 of 4` notes at each fix site, is in git commit `dfef2ef`.
 
 The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
@@ -88,9 +89,9 @@ resending a file body."
 **Understand the code (show how you know):** I read `send` around the red dot:
 | I read / click / see | So I know |
 |---|---|
-| Its docstring: *"Send a given PreparedRequest."* Cmd+click `PreparedRequest`: *"containing the exact bytes that will be sent to the server"* | `send` takes a request that's fully built, body included |
+| Its docstring: *"Send a given PreparedRequest."* VARIABLES → `request` shows `<PreparedRequest [POST]>`. Cmd+Shift+F `class PreparedRequest` (the name on screen; a docstring isn't clickable): *"containing the exact bytes that will be sent to the server"* | `send` takes a request that's fully built, body included |
 | A few lines up: `adapter = self.get_adapter(url=request.url)`. Cmd+click `get_adapter`: *"Returns the appropriate connection adapter for the given URL"* | The adapter is what talks to the network |
-| The red-dot line: `r = adapter.send(request, **kwargs)`. Cmd+click it: `HTTPAdapter.send`, *"Sends PreparedRequest object. Returns Response object."* | This line actually sends the request and gets the response back in `r` |
+| The red-dot line: `r = adapter.send(request, **kwargs)`. Cmd+click `send` probably does nothing (or opens the empty `BaseAdapter.send`), because the editor can't tell `adapter`'s type. So **F11** on this line (I'm paused on it): it opens `HTTPAdapter.send`, *"Sends PreparedRequest object. Returns Response object."* Shift+F11 to come back | This line actually sends the request and gets the response back in `r` |
 | Below the red dot: `gen = self.resolve_redirects(r, request, **kwargs)`, then `history = [resp for resp in gen]` | After every send it hands the response to `resolve_redirects` |
 | Cmd+click `resolve_redirects`: docstring *"Receives a Response. Returns a generator of Responses"*, and its loop `while resp.is_redirect:` | If the response is a redirect, it sends again from inside there. **That's the `send` → `resolve_redirects` → `send` from the traceback** |
 
@@ -167,7 +168,7 @@ back** after measuring, because a file may be partly read already.
 **Understand the code (show how you know):**
 | I read / click / see | So I know |
 |---|---|
-| Cmd+click `adapter.send` on the red-dot line (`HTTPAdapter.send`) and scroll: `conn.urlopen(..., body=request.body, ...)` | The file object itself is handed to the network library, which has to read it to send it |
+| In `HTTPAdapter.send` (reached with F11 in Pause 1, since Cmd+click can't type `adapter`), scroll down: `conn.urlopen(..., body=request.body, ...)` | The file object itself is handed to the network library, which has to read it to send it |
 | What `super_len` taught me in Pause 3: reading position comes from `tell()` | If sending reads the file, `tell()` should go up. The Watch below checks that |
 | The lines after `adapter.send` in `Session.send`: timing, hooks, cookies, `resolve_redirects`. No `seek` anywhere | Nothing in `send` puts the position back afterwards |
 
@@ -215,8 +216,17 @@ never come, until the timeout. That matches the ReadTimeout.
    - `168 req = prepared_request`
    - `97 prepared_request = req.copy()`
    - line 148, `prepared_request.body = None`, only runs for **non**-307/308 redirects, so a 307 keeps the body on purpose.
-3. Cmd+click `copy` to open `models.py:315`. Line `321 p.body = self.body` copies the **same file object** across,
-   and nothing rewinds it.
+3. Open `copy`. **Reminder: Cmd+click on `req.copy()` does nothing here**, because `req` is a parameter with no type
+   the editor knows. Step in instead:
+   - Click just left of the line number on `97 prepared_request = req.copy()`. A red dot appears.
+   - Restart **Debug Test** (line 97 has already run, so you need a fresh run to stop on it). If an earlier red dot
+     stops first, press F5 (Continue) until you're on line 97.
+   - Press **F11** (fn+F11). The debugger opens `copy` in `models.py` for you.
+   - Say: "Cmd+click can't tell what type `req` is, so I'll step into `copy` instead."
+   - Fallback: VARIABLES shows `req` is a `PreparedRequest`, so Cmd+Shift+F `def copy` and pick the hit in `models.py`
+     (`models.py:315`), the one inside `class PreparedRequest`.
+
+   Inside `copy`, line `321 p.body = self.body` copies the **same file object** across, and nothing rewinds it.
 
 **Understand the code (show how you know):** I read `resolve_redirects` from the top, in the frame I clicked:
 | I read / click / see | So I know |
@@ -225,7 +235,7 @@ never come, until the timeout. That matches the ReadTimeout.
 | `self.rebuild_method(prepared_request, resp)`. Cmd+click: *"When being redirected we may want to change the method of the request"*. It switches to `GET` only for `see_other` (303), `found` (302), and `moved` (301) with a POST | None of those is a 307, so **a 307 keeps `POST`** |
 | `if resp.status_code not in (codes.temporary_redirect, codes.permanent_redirect):` → `prepared_request.body = None` | Normal redirects drop the body. A **307/308 keeps it**, on purpose: those mean "send the same request again, here" |
 | Further down: `req = prepared_request`, then `resp = self.send(req, ...)` (the frame I'm in) | The copy is what gets sent |
-| Cmd+click `copy`: `p.headers = self.headers.copy()`, `p._cookies = _copy_cookie_jar(...)`, but `p.body = self.body` | Headers and cookies get their own copies. The body doesn't: **both requests share one file object** |
+| Open `copy`. Cmd+click does nothing (`req` has no type the editor knows), so: red dot on `97 prepared_request = req.copy()`, restart Debug Test, F11 (step 3 above). It does `p.headers = self.headers.copy()`, `p._cookies = _copy_cookie_jar(...)`, but `p.body = self.body` | Headers and cookies get their own copies. The body doesn't: **both requests share one file object** |
 | VARIABLES → `req` → `body` here, compared with Pause 2 | The same `<_io.BytesIO ...>` address, so it really is the same object |
 
 **Answer:** the redirect reuses the body object as it is. `super_len` carefully seeks back, but nothing does that
@@ -238,13 +248,40 @@ before a resend.
 ## Pause 7: Try the fix in the console
 **Question:** if I rewind the body right before the resend, does the test pass?
 
-**Get there:** click the top `send 597` frame. The variable is called `request` there (it's `req` in `resolve_redirects`).
-```
->>> request.body.seek(0)
-```
-Remove the breakpoints, then F5.
+**Get there (SEEKABLE, the test you've been debugging):**
+1. From inside `copy` (Pause 6), press **F5**. It stops at the red dot `send 597` again. Check the CALL STACK has
+   **`resolve_redirects 170`** under it, so this is the redirect's send (the one that hangs). WATCH `request.body.tell()` shows `4`.
+2. Click the top `send 597` frame. The variable is called `request` there (it's `req` in `resolve_redirects`).
+3. In the DEBUG CONSOLE type:
+   ```
+   >>> request.body.seek(0)
+   0
+   ```
+   **Why:** `seek` is what `super_len` used to put the position back (Pause 3), and `0` is where the file was at the
+   first send (Pause 4's Watch). WATCH `request.body.tell()` now shows `0`.
+4. **Turn the breakpoints off without deleting them**: Run and Debug (Cmd+Shift+D) → **BREAKPOINTS** section → click
+   the **Toggle Activate Breakpoints** button (circle with a slash) at the top of that section. The red dots go grey.
+   **Why:** with them on, F5 would keep stopping; you'll want them back for the second test, so don't delete them.
+5. Press **F5** to let the test run to the end.
+6. Result: the test passes (green ✓ next to the test, and **TEST RESULTS** shows it passed). No ReadTimeout.
+   Say: "Rewinding before the resend fixes this test. Before I edit code, I'll check the other failing test."
 
-**Answer:** **SEEKABLE passes, PARTIAL still fails.** Check the test name on the FAILED line.
+**Then try the same thing on PARTIAL** (the other FAILED test from Step 0):
+1. Turn the breakpoints back on: click **Toggle Activate Breakpoints** again. The dots go red.
+2. Right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_PARTIAL_SEEKABLE` → **Debug Test**.
+3. Press **F5** until it stops at `send 597` with **`resolve_redirects 170`** in the CALL STACK (it stops at the first
+   send and at line 97 on the way). WATCH `request.body.tell()` shows `11`.
+4. Click the `send 597` frame, then in the DEBUG CONSOLE `>>> request.body.seek(0)`, the same fix as before.
+5. Toggle the breakpoints off again, then **F5**.
+6. Result: the test **fails**, and this time not with a timeout:
+   ```
+   >       assert r.json()['data'] == ' world'
+   E       AssertionError: assert 'hello ' == ' world'
+   tests/test_requests.py:190: AssertionError
+   ```
+
+**Answer:** **SEEKABLE passes, PARTIAL still fails.** With `seek(0)` the server got `'hello '`, but the test wants
+`' world'`. Rewinding to the start is wrong for a file that was already partly read.
 
 **Next question:** why doesn't `seek(0)` fix the second test?
 
@@ -257,7 +294,7 @@ Remove the breakpoints, then F5.
 185  data.read(len("hello"))
 190  assert r.json()['data'] == ' world'
 ```
-Keep the red dot at `sessions.py:597`, and **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_PARTIAL_SEEKABLE` → Debug Test**.
+Turn the breakpoints back on (**Toggle Activate Breakpoints**), keep the red dot at `sessions.py:597`, and **right-click the ▶ next to `def test_HTTP_307_ALLOW_REDIRECT_POST_WITH_PARTIAL_SEEKABLE` → Debug Test**.
 
 **Look:**
 | I want to know | Look at / type | Why I know to type that | You see |
@@ -385,8 +422,8 @@ run the file: both 307 tests pass and nothing else fails.
 | 3 | How are file bodies handled? | Cmd+Shift+F `Content-Length` → Cmd+click `super_len` | `tell`/`seek`, and it puts the position back | where is the position after sending? |
 | 4 | Position after sending? | WATCH `tell()`, F10 | 0 → 4 | what does the resend send? |
 | 5 | What does the second send send? | F5 | same file at position 4, reads `b''` | who passed it on? |
-| 6 | Who passed it on? | Call Stack `resolve_redirects` → read up → Cmd+click `copy` | `copy` reuses the file, never rewinds | does a rewind fix it? |
-| 7 | Does `seek(0)` fix it? | console | SEEKABLE passes, PARTIAL fails | why not PARTIAL? |
+| 6 | Who passed it on? | Call Stack `resolve_redirects` → read up → red dot on `req.copy()`, F11 into `copy` | `copy` reuses the file, never rewinds | does a rewind fix it? |
+| 7 | Does `seek(0)` fix it? | redirect `send 597` → console `request.body.seek(0)` → breakpoints off → F5, on each test | SEEKABLE passes, PARTIAL fails | why not PARTIAL? |
 | 8 | What position does PARTIAL need? | Debug Test on PARTIAL, same 597 dot | 5, the position when prepared | record it, seek back |
 
 ## Spoken summary

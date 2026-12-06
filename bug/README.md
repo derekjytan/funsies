@@ -13,9 +13,9 @@ Practice projects here, each with a `SOLUTION.md` that walks through every bug i
 | requests | 1 (file body not rewound on 307 redirect) | 2 | [requests-master/SOLUTION.md](requests-master/SOLUTION.md) |
 | sqlalchemy | 2 (root registry marker never discarded, MySQL `UNSIGNED` dropped) | 23 | [sqlalchemy-main/SOLUTION.md](sqlalchemy-main/SOLUTION.md) |
 
-**mako is unfixed** (the 3 bugs are live, 11 tests fail), ready to practise; its fixes are only in its SOLUTION.md.
-colander, requests and sqlalchemy still have their fixes applied: at each fix site, a `# BUG` comment keeps the
-original buggy code (commented out) and explains how it was found and why the fix works.
+**mako and requests are unfixed** (their bugs are live: 11 and 2 failing tests), ready to practise. Their fixes are
+only in their SOLUTION.md files. colander and sqlalchemy still have their fixes applied: at each fix site, a `# BUG`
+comment keeps the original buggy code (commented out) and explains how it was found and why the fix works.
 
 > Reminder (see [root README](../README.md)): in the interview you open only the unzipped
 > project and follow its setup. There are no custom launch configs. Run **Python: Configure Tests** once,
@@ -62,6 +62,9 @@ generator. That's not your setup, and it's not a dead end. In order of preferenc
    Say: "Cmd+click can't work out the type, so I'll step in instead."
 2. **Check the type in VARIABLES** (e.g. `exc` is an `Invalid`), then Cmd+F `def messages`, a word that's on screen.
 3. **Ask the debugger**: in the DEBUG CONSOLE, `exc.messages` shows `<bound method Invalid.messages ...>`, and `help(exc.messages)` prints the docstring.
+   Use this when F11 can't get there because the call **never runs**. Example: mako's `node.is_ternary(...)` sits after
+   an `and` whose first part is already False, so it's skipped. You can still call it yourself with test values
+   (`node.is_ternary('else')` → `True`) to learn what it does.
 
 If Cmd+click fails **everywhere**, that's different: pick the interpreter (Cmd+Shift+P → Python: Select Interpreter →
 `./venv`), and check that the Python extension (Pylance, or Cursor's Python extension) is installed and enabled.
