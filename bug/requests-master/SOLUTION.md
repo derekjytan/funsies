@@ -367,39 +367,129 @@ request has an empty body while still promising 4 bytes, and the server waits. I
 partial test starts mid-file. I need to remember where the body started when the request was prepared, and seek
 back there before resending."
 
-## The fix: build it outward, and let each error point to the next line
-| Order | Where | Code | How you knew |
-|---|---|---|---|
-| 1 | `sessions.py` `resolve_redirects`, after `168 req = prepared_request` | `if req.body is not None and req._body_position is not None: req.body.seek(req._body_position)` | Pause 5: the position is wrong right before the resend |
-| 2 | `models.py` `prepare_body`, inside `if is_stream:` after `448 body = data` | `if hasattr(body, 'tell'): self._body_position = body.tell()` | Error: `'PreparedRequest' object has no attribute '_body_position'`. Record it where the body is set (Pause 3) |
-| 3 | `models.py` `copy()`, before `return p` | `p._body_position = self._body_position` | Same error again. `req` is a **copy**, and Pause 6 showed `copy` copies fields one by one |
-| 4 | `models.py` **`PreparedRequest.__init__`** (Cmd+Shift+F `class PreparedRequest`, the name from the error, then its `__init__`, after `self.hooks = default_hooks()`) | `self._body_position = None` | New error in `copy()` for non-file bodies (36 failures). Every request needs a default |
+## The fix: build it outward, and run the tests after every piece
+**The plan, from Pause 8:** remember where the body started, and put it back there before the redirect resends.
+That needs three things: a place to **store** the position, a moment to **record** it, and a moment to **restore** it.
+Start where the problem showed up (the resend), then run the tests and let each error point to the next missing piece.
+Run this after every step (it takes about 20 seconds):
+```
+python -m pytest tests/test_requests.py
+```
 
-⚠️ `models.py` has two `__init__` methods: one in `Request` and one in `PreparedRequest`. The error says
-**`'PreparedRequest' object`**, so the default goes in that one.
+### Why the name `_body_position`
+It's a new field, so the name is my choice. I picked it from what's on screen:
+- `super_len` (Pause 3) already holds this exact number in a variable called **`current_position`** (`current_position = o.tell()`).
+  So "position" is the word this codebase uses for it.
+- `body_` because it's the position of `self.body`, not of anything else on the request.
+- `_` at the front because `PreparedRequest.__init__` already has `self._cookies`, an internal field set by requests
+  itself, not by the user. This is the same kind of field.
+
+Say: "I'll store it on the request as `_body_position`. `super_len` calls this number `current_position`, and the
+underscore matches `_cookies`: it's internal."
+
+### Step 1: Restore (`sessions.py`, `resolve_redirects`)
+**Get there:** the `resolve_redirects 170` frame in the CALL STACK (Pause 5, 6).
+
+**Why this file and function:** Pause 6 showed `resolve_redirects` is the only code that **resends**: `req = prepared_request`,
+then `resp = self.send(req, ...)`. The first send must stay as it is, because the file is already at the caller's
+position. So the rewind belongs here, not in `Session.send` or `adapter.send`, which run for every send.
+
+**Why this exact line:** right after `168 req = prepared_request`, the last thing before `self.send(req, ...)`. By then
+the 307/308 check (line 148, `prepared_request.body = None` for other codes) has already run, so `req.body` is final.
+
+```python
+            req = prepared_request
+
+            if req.body is not None and req._body_position is not None:   # new
+                req.body.seek(req._body_position)                         # new
+```
+- `req.body is not None`: line 148 clears the body for non-307/308 redirects, so there may be nothing to rewind.
+- `req._body_position is not None`: only file bodies will have a position. A string can't be seeked.
+- `seek`: what `super_len` uses to put the position back (Pause 3).
+
+**Run:** `3 failed, 210 passed`
+```
+FAILED tests/test_requests.py::TestRequests::test_HTTP_307_ALLOW_REDIRECT_POST_DATA
+FAILED tests/test_requests.py::TestRequests::test_HTTP_307_ALLOW_REDIRECT_POST_WITH_SEEKABLE
+FAILED tests/test_requests.py::TestRequests::test_HTTP_307_ALLOW_REDIRECT_POST_WITH_PARTIAL_SEEKABLE
+E           AttributeError: 'PreparedRequest' object has no attribute '_body_position'
+requests/sessions.py:170: AttributeError
+```
+**What it tells me:** expected. I read a field that nothing sets yet. The new failure, `..._POST_DATA` (the string
+body), says every request that redirects with a body reaches this line, not just file ones.
+
+### Step 2: Record (`models.py`, `prepare_body`)
+**Get there:** the same place as Pause 3: Cmd+Shift+F `Content-Length` → `prepare_body` → `if is_stream:`.
+
+**Why this file and function:** Pause 3 showed `prepare_body` is where the body is set (`self.body = body` at the
+end). It runs when the request is prepared (traceback: `sessions.py:476` → `prepare`), before anything sends and
+reads the file. Pause 8 said the right position is "where the file was when the request was prepared". This is that moment.
+
+**Why inside `if is_stream:`, after `448 body = data`:** that branch is the only one where the body **is** the caller's
+file (Pause 3). The `else` branch turns data into bytes or a string (`_encode_params`), which has no position.
+**Why not in `super_len`:** it reads the number, but it's a helper that takes any object `o` and returns a length.
+It has no request to store it on. The `PreparedRequest` is what gets carried to the redirect.
+
+```python
+        if is_stream:
+            body = data
+
+            if hasattr(body, 'tell'):                  # new
+                self._body_position = body.tell()      # new
+```
+`hasattr(body, 'tell')` is the exact check `super_len` uses (`if hasattr(o, 'tell'):`) to decide that something has a position.
+
+**Run:** still `3 failed, 210 passed`, with the **same** error at `sessions.py:170`, even for SEEKABLE, whose file
+body did just get a position.
+**What it tells me:** the request at line 170 isn't the one `prepare_body` set up. Pause 6 showed why: line 170
+uses `req = prepared_request`, which is `req.copy()`, and `copy` copies fields one by one.
+
+### Step 3: Carry (`models.py`, `copy`)
+**Get there:** the same as Pause 6 (red dot on `97 prepared_request = req.copy()`, F11).
+
+**Why this function and line:** `copy` builds a new `PreparedRequest` and copies each field by hand (`p.method`,
+`p.url`, `p.headers`, `p._cookies`, `p.body`, `p.hooks`). A new field has to be added to that list, or the copy
+won't have it. Put it with the others, before `return p`.
+
+```python
+        p.hooks = self.hooks
+        p._body_position = self._body_position         # new
+        return p
+```
+
+**Run:** `36 failed, 177 passed`. **Both SEEKABLE tests pass now**, but 36 others break, for example
+`test_prepared_copy[None]` and `test_requests_are_updated_each_time`:
+```
+E       AttributeError: 'PreparedRequest' object has no attribute '_body_position'
+requests/models.py:323: AttributeError
+```
+**What it tells me:** the error moved into `copy` itself (`models.py:323`, the line I just added). These are
+requests with no file body (GETs that redirect, and `test_prepared_copy`, which copies directly). Step 2 only
+sets the field for file bodies, so every other request has no such field at all.
+
+### Step 4: Default (`models.py`, `PreparedRequest.__init__`)
+**Get there:** the error says **`'PreparedRequest' object`**, so Cmd+Shift+F `class PreparedRequest` and scroll to its `__init__`.
+⚠️ `models.py` has two `__init__` methods, one in `Request` and one in `PreparedRequest`. Use the one under `class PreparedRequest`.
+
+**Why here:** `__init__` is where every field gets its starting value. It's a list of `self.method = None`,
+`self.url = None`, `self._cookies = None`, `self.body = None`, `self.hooks = default_hooks()`. Every
+`PreparedRequest`, including the one `copy` makes, runs it. So a default here means the field always exists.
+`None` means "no position to restore", which is exactly what Step 1 checks for.
+
+```python
+        self.hooks = default_hooks()
+        self._body_position = None                     # new
+```
+
+**Run:** `213 passed, 5 skipped, 1 xpassed`. No failures.
+
+**Say:** "I added the restore line first, where the bug showed up, and let the errors guide me. Then I recorded the
+position where the body is set, copied it in `copy` because redirects work on a copy, and gave it a default in
+`__init__` so every request has it."
 
 ### The fix, explained
-It's 4 small pieces, and each one exists for one reason. Together they **remember** the start position, **carry** it to
-the redirect's copy of the request, and **restore** it before resending.
-
-**What each part does:**
-1. **Restore (`sessions.py`, `resolve_redirects`):**
-   `if req.body is not None and req._body_position is not None: req.body.seek(req._body_position)`.
-   Right before the redirect resends, move the file back to where it started.
-   - `req.body is not None`: some redirects clear the body (line 148), so there's nothing to rewind.
-   - `req._body_position is not None`: only file bodies have a position. A string body has nothing to seek.
-2. **Remember (`models.py`, `prepare_body`):** `if hasattr(body, 'tell'): self._body_position = body.tell()`.
-   Record the position at the moment the body is set, before anything reads it (0 in SEEKABLE, 5 in PARTIAL).
-   `hasattr(body, 'tell')` is the same check `super_len` uses to decide "is this a file?".
-3. **Carry (`models.py`, `copy`):** `p._body_position = self._body_position`. The redirect works on a **copy** of
-   the request (Pause 6), and `copy()` copies fields one by one, so a new field has to be copied explicitly or the copy
-   won't have it.
-4. **Default (`PreparedRequest.__init__`):** `self._body_position = None`. Requests with a string or no body never run
-   step 2, so `copy()` would crash reading a field that doesn't exist. `None` means "no position to restore", and step 1
-   checks for it.
-
-**Why the order in the table above:** write the restore line first, because that's where Pause 5 showed the problem.
-Then run the tests and let each `AttributeError` tell you which piece is still missing.
+Together the 4 pieces **remember** the start position (Step 2), **carry** it to the redirect's copy (Step 3), make
+sure every request has it (Step 4), and **restore** it right before resending (Step 1).
 
 **Before vs after** (the body the redirect actually sends):
 | test | before | after |
