@@ -8,7 +8,7 @@ and each issue gives you the exact command to run and the result to expect:
 | 2 | #2 MySQL type compiler drops `UNSIGNED` | `python -m pytest test/dialect/mysql/test_types.py` | `21 failed, 101 passed, 57 skipped` | `122 passed, 57 skipped` |
 | 3 | #3 Memory growth when creating mapped classes dynamically | `python -m pytest test/orm/declarative/test_clsregistry.py` | `2 failed, 19 passed` | `21 passed` |
 
-**For this project only:** don't run the whole suite (23,000 tests, 10+ minutes). Run the command each issue gives you, and
+**For this project only:** don't run the whole suite (~34,000 tests, 10+ minutes). Run the command each issue gives you, and
 compare your count with its expected result. The fixes build on each other: Issue #3 says "keeping your fix for Issue #2".
 Issue #3 also says to fix it "without weakening their assertions", so never edit the tests.
 
@@ -48,13 +48,19 @@ The traceback paths confirm it (`.../lib/sqlalchemy/...`).
 
 **Debug one test at a time (do this once):**
 1. Cmd+Shift+P → **Python: Select Interpreter** → `./venv`.
-2. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
-   It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["test"]`.
+2. Cmd+Shift+P → **Python: Configure Tests** → **pytest**. If it then asks for a folder, pick `.` (root folder).
+   ⚠️ Often it asks nothing and seems to do nothing. That's normal: it has saved "use pytest" and is finding tests
+   in the background. Open the **Testing** panel (beaker icon) to see the progress or an error. If nothing shows up:
+   - Check that the open folder is the project itself (File → Open Folder → `sqlalchemy`), not a parent folder.
+   - Check the interpreter is `./venv` (step 1). A Python without pytest fails to find tests without telling you.
+   - Read View → Output → **Python** for the reason.
 3. Open a test file. A green ▶ appears next to every `def test_...`.
 4. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
    stop only for it.
-5. ⚠️ Discovering ~23,000 tests can take a minute or two. To speed it up, set `"python.testing.pytestArgs"` to the
-   issue's test file (e.g. `["test/dialect/mysql/test_types.py"]`), then refresh the Testing panel.
+5. Finding the tests is quick: `pytest --collect-only` lists all ~34,000 in about 5 seconds. So if no ▶ icons show up
+   after half a minute, it isn't still loading. Check the folder and interpreter in step 2. To find a test, open the
+   issue's test file, or type its name in the Testing panel's filter box.
+6. If the ▶ icons never appear, use the backup: `python -m pytest "<test id from the FAILED line>" --pdb`.
 
 
 ---
@@ -82,6 +88,10 @@ def test_numeric(self, type_, args, kw, res):
 ```
 It compiles a type such as `mysql.BIGINT(4, unsigned=True)` and compares the result with the expected DDL string.
 
+⚠️ **No ▶ next to `def test_numeric`?** It's on the decorator line instead, `@testing.combinations(` (line 39, far
+above the `def`). `combinations` turns the test into one test per row of that list, and pytest reports the test's
+location as the decorator line. So start it from the **Testing** panel instead (Pause 1, step 3).
+
 ### Pause 1: Which code appends the modifiers, and does it look at `unsigned`?
 **Where we are:** `ZEROFILL` gets added and `UNSIGNED` doesn't, and they're the same kind of modifier.
 
@@ -102,11 +112,15 @@ see why it doesn't run. This is wrong output, so I find **who writes the text**,
    ```
    Reading it: **nothing looks at `unsigned`**. But first I check it with the debugger, to be sure this is really on the
    failing test's path.
-2. Click left of `if type_.zerofill:` (red dot) → right-click it → Edit Breakpoint → `type_.unsigned`.
-   - **Why a condition here:** `test_numeric` is parametrized, so the ▶ next to it runs dozens of type cases.
-   - **Why that text:** `unsigned` is the flag the test passes as `unsigned=True`, so the breakpoint stops only for the failing cases.
-   - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
-3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
+2. Click left of `if type_.zerofill:`. A red dot appears. No condition is needed, because the next step runs only
+   the one failing case.
+3. **Run just the failing case from the Testing panel.** `test_numeric` has no ▶ next to its `def` (see the ⚠️ in Step 2):
+   - Click the **Testing** icon (the beaker) in the left sidebar.
+   - Type `UNSIGNED` in the filter box at the top. The tests listed are the failing cases from the FAILED lines.
+   - Right-click `test_numeric[BIGINT-args35-kw35-BIGINT(4) UNSIGNED]` (the first FAILED line) → **Debug Test**.
+   - **Why this one case:** `test_numeric` is generated from a long list of type cases, and most of them pass. Running
+     only the failing case means the red dot stops only for it.
+   - Say: "This test is generated from a list of combinations, so I'll debug the exact case from the FAILED line."
 
 **Understand the code (show how you know):** when it stops, I use the CALL STACK to see how I got here:
 | I read / click / see | So I know |
@@ -160,7 +174,7 @@ checks `zerofill`, so `unsigned=True` is silently ignored, and `UNSIGNED` never 
 1. **Symptom:** 21 failures, all with `UNSIGNED` in the name, e.g. `'BIGINT(4)' != 'BIGINT(4) UNSIGNED'`. The
    ZEROFILL cases still get `ZEROFILL`, so the modifier code runs. It just skips one modifier.
 2. **Step 2:** the test builds a type like `mysql.BIGINT(4, unsigned=True)` and compiles it to a string.
-3. **Pause 1:** searching for `" ZEROFILL"` finds `_extend_numeric`. With the conditional breakpoint `type_.unsigned`:
+3. **Pause 1:** searching for `" ZEROFILL"` finds `_extend_numeric`. Debugging only the failing `UNSIGNED` case from the Testing panel:
    - the Call Stack shows `visit_BIGINT` ← … ← `assert_compile` ← `test_numeric`, so it's on the failing path.
    - VARIABLES shows `type_.unsigned = True` and `spec = 'BIGINT(4)'`.
    - The function returns `spec` unchanged.
@@ -207,7 +221,7 @@ case go through `_extend_numeric`, so one check covers all of them. Verified: `t
 ### Part 2 summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
-| 1 | Who appends modifiers, and does it check `unsigned`? | Cmd+Shift+F `" ZEROFILL"` → conditional bp `type_.unsigned` | Call Stack confirms the path; `unsigned=True` is never checked | add it before ZEROFILL |
+| 1 | Who appends modifiers, and does it check `unsigned`? | Cmd+Shift+F `" ZEROFILL"` → red dot on `if type_.zerofill:` → Testing panel, filter `UNSIGNED`, Debug Test on that case | Call Stack confirms the path; `unsigned=True` is never checked | add it before ZEROFILL |
 
 ---
 
