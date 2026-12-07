@@ -276,7 +276,7 @@ all go away, and one doesn't. I want to know **which** one is left, because that
 **Understand the code (show how you know):** I read the test from the top while paused, and click into what I don't know:
 | I read / click / see | So I know |
 |---|---|
-| Cmd+click `_registries` (on the red-dot line): `_registries: Set[_ClsRegistryToken] = set()`, at the top of `clsregistry.py` | It's one module-level set. The file's docstring says it handles *"the string class registry used by declarative"* |
+| Cmd+click `_registries` on the red-dot line (or, if that does nothing, Cmd+Shift+F `_registries` in `lib/`): `_registries: Set[_ClsRegistryToken] = set()`, at the top of `clsregistry.py` | It's one module-level set. The file's docstring says it handles *"the string class registry used by declarative"* |
 | Cmd+click `MockClass` in the test: `self.__module__ = ".".join(tokens[0:-1])`, `self.__name__ = tokens[-1]` | `"foo.bar.Foo"` becomes a fake class named `Foo` in module `foo.bar` |
 | Cmd+click `_add_class`: docstring *"Add a class to the _decl_class_registry"*, then the comment *"build up a tree like this: myapp->snack->nuts->(classes), snack->nuts->(classes), nuts->(classes) … this allows partial token paths to be used"* | Registering a class also builds a **tree of module names**, so it can be found by partial paths like `bar.Foo` |
 | In `_add_class`: `_ModuleMarker("_sa_module_registry", None)` | The tree has a root marker, created with `None` as its second argument |
@@ -309,6 +309,16 @@ removed itself. It's also the only one without a parent. That's suspicious."
 2. Right-click `_registries` → **Find All References** (Shift+F12). The list shows `_registries.add(self)` in the
    markers' `__init__`s and `_registries.discard(self)` in **two** `_remove_item` methods.
    **Why:** "something has to take markers back out", and this shows every place that touches the set.
+
+   **If Cmd+click on `_registries` does nothing:** a red dot won't help, because `_registries` is a variable, not a
+   function, so there's nothing to step into. Search for it instead, since it's text on screen: Cmd+Shift+F `_registries`,
+   with **files to include** set to `lib/`. The hits are the same as Find All References:
+   - `clsregistry.py:61  _registries: Set[_ClsRegistryToken] = set()`, the definition
+   - two `_registries.add(self)`, in the markers' `__init__`s
+   - two `_registries.discard(self)`, in the two `_remove_item` methods
+
+   Say: "Cmd+click can't resolve it, so I'll search for the name. It's a plain variable, so every use is a text match."
+   (If Cmd+click fails on everything in the test, like `eq_` and `clsregistry`, the interpreter isn't `./venv`. Fix that first.)
 3. Click each `discard` hit and compare them:
    ```python
    # _MultipleClassMarker._remove_item

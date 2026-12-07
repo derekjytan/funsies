@@ -47,6 +47,50 @@ Fixed width, comma separated: `ARN` 22 digits, `timestamp` 20 digits (ms since e
 ```
 So numbers are **zero-padded**. The hints say ARN is any unique number you choose, and timestamp can be "now".
 
+### Look it up before you use it (two things I'm not sure of)
+Don't guess these. Check them in a Python terminal (`python3`), out loud, before writing the loop.
+
+**1. How do I zero-pad a number to a fixed width?**
+The doc says ARN is "22 bytes; each byte is in the ASCII range '0'-'9'", and the example `0000088544000000000000`
+has leading zeros. So I need "number → string of exactly N digits, zeros on the left". Two ways, checked:
+```
+>>> f"{42:022d}"            # format spec: 0 = pad with zeros, 22 = width, d = integer
+'0000000000000000000042'
+>>> str(42).zfill(22)       # same result
+'0000000000000000000042'
+>>> f"{91088:010d}", len(f"{91088:010d}")
+('0000091088', 10)         # matches the example's amount column exactly
+>>> f"{12345678901:010d}"
+'12345678901'              # 11 digits: padding never cuts a number that's too long
+```
+`help(str.zfill)` says it too: *"Pad a numeric string with zeros on the left, to fill a field of the given width.
+The string is never truncated."* So the width is a **minimum**: a value too big for its column would break the
+fixed width. Our amounts (≤ 10 digits) and timestamps (13 digits) fit. Say that out loud.
+
+I use `f"{x:0Nd}"` because it pads and formats the number in one step (no `str()` first).
+
+**2. What does `time.time()` return: seconds or milliseconds? Integer or not?**
+The doc wants the timestamp "in **milliseconds** since … Unix epoch". So check what Python gives:
+```
+>>> import time
+>>> help(time.time)
+time() -> floating-point number
+Return the current time in seconds since the Epoch.
+Fractions of a second may be present if the system clock provides them.
+>>> time.time()
+1796619661.570836          # a float, in SECONDS
+>>> int(time.time() * 1000)
+1796619661570              # milliseconds, as an int (13 digits)
+>>> f"{int(time.time() * 1000):020d}"
+'00000001796619661570'     # 20 wide, like the example's 00000001699314317603
+```
+So: **seconds, as a float.** `* 1000` makes milliseconds, and `int()` drops the fraction. The `d` format **needs** an
+int: `f"{time.time():020d}"` raises `ValueError: Unknown format code 'd' for object of type 'float'`.
+Check against the example file: its timestamp `1699314317603` is also 13 digits, so the unit matches.
+
+**Say:** "The doc wants milliseconds. `help(time.time)` says it returns seconds as a float, so I multiply by 1000 and
+take the int. Then `:020d` pads it with zeros to 20 digits, and my output matches the example line's shape."
+
 ### Write
 ```python
 import time   # add to the imports at the top
