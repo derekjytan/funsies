@@ -1,11 +1,19 @@
 # SQLAlchemy bug squash: walkthrough and solution
 
-SQLAlchemy `2.1.0b1` with **two planted bugs** across the whole `test/` folder:
-1. The declarative class registry never cleans up its root module marker (2 tests).
-2. The MySQL type compiler drops `UNSIGNED` (21 tests).
+SQLAlchemy `2.1.0b1` with **two planted bugs**. In the interview this project comes as **GitHub issues**, one per part,
+and each issue gives you the exact command to run and the result to expect:
+| Part | Issue | Command | Before the fix | After the fix |
+|---|---|---|---|---|
+| 1 | #1 Set up the test environment | see Setup below | — | — |
+| 2 | #2 MySQL type compiler drops `UNSIGNED` | `python -m pytest test/dialect/mysql/test_types.py` | `21 failed, 101 passed, 57 skipped` | `122 passed, 57 skipped` |
+| 3 | #3 Memory growth when creating mapped classes dynamically | `python -m pytest test/orm/declarative/test_clsregistry.py` | `2 failed, 19 passed` | `21 passed` |
+
+**For this project only:** don't run the whole suite (23,000 tests, 10+ minutes). Run the command each issue gives you, and
+compare your count with its expected result. The fixes build on each other: Issue #3 says "keeping your fix for Issue #2".
+Issue #3 also says to fix it "without weakening their assertions", so never edit the tests.
 
 All outputs are real runs of this folder before it was fixed. Both fixes are now applied. Each fix site has a
-`# BUG N` comment with the original code, how it was found, and why the fix works.
+`# BUG (Issue #N)` comment with the original code, how it was found, and why the fix works.
 
 The flow follows [../README.md](../README.md):
 - **every pause starts with a question** and says why we're asking it
@@ -15,42 +23,207 @@ The flow follows [../README.md](../README.md):
   that tells you it. Each bug has **How the code works** (built only from those facts) before **The bug, explained**
   and **The fix, explained**
 
-> `INTERVIEWDB_STRIPE_BUG_SQUASH_ROUND_QUESTIONS.txt` only says more questions exist on InterviewDB. There are no instructions in it.
-> Full run: `test/base` + `test/sql` + `test/orm` gave 2 failed / 17,246 passed (~75s). Everything else gave 21 failed / 5,575 passed (~6.5 min).
-
-## Setup (interview: a fresh clone opened on its own)
-The suite is big, so follow `README.unittests.rst`. For a plain run against in-memory SQLite:
+## Setup: Issue #1 (follow it exactly)
+These are the issue's own steps:
 ```bash
-python3 -m venv venv && source venv/bin/activate
-which python                                                           # must point into ./venv
-pip install pytest typing_extensions greenlet
-python -m pytest test/base test/sql test/orm -q -p no:cacheprovider    # ~75s
+git clone git@github.com:stripe-interview/sqlalchemy.git
+cd sqlalchemy
+git checkout <the revision in the issue>
+
+python --version                       # must be 3.11. With pyenv: pyenv local 3.11.10 first
+python -m venv venv
+source ./venv/bin/activate             # Windows PowerShell: .\venv\Scripts\Activate.ps1
+
+python -m pip install -e .             # installs sqlalchemy from this folder, plus its dependencies
+python -m pip install pytest==8.3.5
+python -m pip check                    # checks nothing installed conflicts
+
+python -m pytest test/dialect/mysql/test_types.py
 ```
-The test bootstrap loads `lib/` from the repo, and the traceback paths confirm it (`.../sqlalchemy-main/lib/sqlalchemy/...`).
+**Expected (from the issue):** `21 failed, 101 passed, 57 skipped`. The skipped tests need a real MySQL/MariaDB server.
+The exercise uses SQLite, so that's fine. These 21 failures are where Issue #2 starts.
+
+Say while it runs: "`-e .` installs the repo in editable mode, so my edits under `lib/` are what the tests run."
+The traceback paths confirm it (`.../lib/sqlalchemy/...`).
+
 **Debug one test at a time (do this once):**
-1. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
+1. Cmd+Shift+P → **Python: Select Interpreter** → `./venv`.
+2. Cmd+Shift+P → **Python: Configure Tests** → **pytest** → `.` (root folder).
    It writes `.vscode/settings.json` with `"python.testing.pytestArgs": ["test"]`.
-2. Open a test file. A green ▶ appears next to every `def test_...`.
-3. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
+3. Open a test file. A green ▶ appears next to every `def test_...`.
+4. To debug a failing test: **right-click the ▶ next to it → Debug Test**. Only that test runs, so red dots in shared code
    stop only for it.
-4. ⚠️ Discovery of ~23,000 tests can take a minute or two. Wait for the ▶ icons, or watch the Testing panel's progress bar.
-   If it's too slow, set `"python.testing.pytestArgs"` to just the failing test's folder (e.g. `["test/orm/declarative"]`),
-   then refresh the Testing panel.
+5. ⚠️ Discovering ~23,000 tests can take a minute or two. To speed it up, set `"python.testing.pytestArgs"` to the
+   issue's test file (e.g. `["test/dialect/mysql/test_types.py"]`), then refresh the Testing panel.
 
 
 ---
 
-## Bug 1: The class registry keeps one marker (`test/orm/declarative/test_clsregistry.py`, 2 tests)
+## Part 2 (Issue #2): MySQL drops `UNSIGNED` (`test/dialect/mysql/test_types.py`, 21 tests)
 
-### Step 0: Run the suite
-**Why:** I need the full list of failures first. Several often share one bug, and every test I debug must come from this list.
+### Step 0/1: Run the issue's command, read the failures
+`python -m pytest test/dialect/mysql/test_types.py` → `21 failed, 101 passed, 57 skipped`, matching the issue.
 ```
+FAILED test/dialect/mysql/test_types.py::TypeCompileTest::test_numeric[BIGINT-args35-kw35-BIGINT(4) UNSIGNED]
+FAILED ...test_numeric[BIGINT-args37-kw37-BIGINT(4) UNSIGNED ZEROFILL]
+FAILED ...test_boolean_compile[type_3-TINYINT(1) UNSIGNED]
+... 21 in total, all with UNSIGNED in the name
+AssertionError: 'BIGINT(4)' != 'BIGINT(4) UNSIGNED' on dialect <...MySQLDialect_mysqldb ...>
+```
+**Say:** "Every failure has UNSIGNED in its name, and the output is just missing that word. The ZEROFILL cases still get
+ZEROFILL, so whatever appends those modifiers does run. Only the UNSIGNED part is missing."
+
+### Step 2: The test
+Cmd+click the `test_types.py` line in the traceback:
+```python
+def test_numeric(self, type_, args, kw, res):
+    type_inst = type_(*args, **kw)
+    self.assert_compile(type_inst, res)
+```
+It compiles a type such as `mysql.BIGINT(4, unsigned=True)` and compares the result with the expected DDL string.
+
+### Pause 1: Which code appends the modifiers, and does it look at `unsigned`?
+**Where we are:** `ZEROFILL` gets added and `UNSIGNED` doesn't, and they're the same kind of modifier.
+
+**Question:** where's the code that appends `ZEROFILL`? The `UNSIGNED` code should be right next to it, and I want to
+see why it doesn't run. This is wrong output, so I find **who writes the text**, starting from the part that works.
+
+**Get there:**
+1. Cmd+Shift+F `" ZEROFILL"`, limited to `lib/`. **Why that text:** it's the word from the test names, with the
+   leading space it has in the output. There's one hit that appends it, in `lib/sqlalchemy/dialects/mysql/base.py`:
+   ```python
+   def _extend_numeric(self, type_, spec):
+       "Extend a numeric-type declaration with MySQL specific extensions."
+       if not self._mysql_type(type_):
+           return spec
+       if type_.zerofill:
+           spec += " ZEROFILL"
+       return spec
+   ```
+   Reading it: **nothing looks at `unsigned`**. But first I check it with the debugger, to be sure this is really on the
+   failing test's path.
+2. Click left of `if type_.zerofill:` (red dot) → right-click it → Edit Breakpoint → `type_.unsigned`.
+   - **Why a condition here:** `test_numeric` is parametrized, so the ▶ next to it runs dozens of type cases.
+   - **Why that text:** `unsigned` is the flag the test passes as `unsigned=True`, so the breakpoint stops only for the failing cases.
+   - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
+3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
+
+**Understand the code (show how you know):** when it stops, I use the CALL STACK to see how I got here:
+| I read / click / see | So I know |
+|---|---|
+| Scroll up from `_extend_numeric` to its class: `class MySQLTypeCompiler(compiler.GenericTypeCompiler)`, full of methods named `visit_NUMERIC`, `visit_BIGINT`, `visit_MEDIUMINT`… | A **type compiler** turns type objects into SQL text, with one `visit_<TYPE>` method per type |
+| CALL STACK: click the frame below `visit_BIGINT`, `_compiler_dispatch` in `visitors.py`. Docstring: *"Look for an attribute named `visit_<visit_name>` on the visitor, and call it"* | That's how `visit_BIGINT` was picked: by the type's name |
+| Click the `visit_BIGINT` frame: `"BIGINT(%(display_width)s)" % {...}`, passed to `self._extend_numeric(type_, ...)` | It builds the base text, `BIGINT(4)`, and hands it to `_extend_numeric` to finish |
+| `_extend_numeric`'s docstring: *"Extend a numeric-type declaration with MySQL specific extensions"*, then `if type_.zerofill: spec += " ZEROFILL"` → `return spec` | It adds a word for each MySQL-only flag that's set, and returns the result |
+| Its first lines: `if not self._mysql_type(type_): return spec`. Cmd+click `_mysql_type`: `return isinstance(type_, (_StringType, _NumericCommonType))` | That's just a guard: only MySQL's own types have these flags |
+
+**Look:**
+| I want to know | Look at / type | Why I know to type that | You see |
+|---|---|---|---|
+| Is this on the failing test's path? | CALL STACK | always look here first | `_extend_numeric` ← `visit_BIGINT` (or another `visit_<TYPE>`) ← … ← `assert_compile` ← `test_numeric` |
+| Is the flag set? | VARIABLES → `type_` → `unsigned`, `zerofill` | in VARIABLES | `unsigned = True`, `zerofill = False` |
+| What's the text so far? | VARIABLES → `spec` | in VARIABLES | `'BIGINT(4)'` |
+| What gets returned? | F10 twice | stepping | `zerofill` is False, so it returns `'BIGINT(4)'` unchanged |
+
+**Answer:** the flag is set on the type, and this is the function that appends modifiers, but it never looks at `unsigned`.
+
+**Next question (the fix):** add UNSIGNED the same way ZEROFILL is added. In which order? The expected strings say
+`... UNSIGNED ZEROFILL`, so UNSIGNED goes first.
+
+**Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
+unsigned. That's the bug."
+
+### How the code works (what the investigation taught us)
+**The path:**
+1. **`mysql.BIGINT(4, unsigned=True)`** creates a type object that stores its options: `display_width = 4`,
+   `unsigned = True`, `zerofill = False` (seen in VARIABLES, Pause 1).
+2. **`assert_compile(type_inst, res)`** compiles the type with the MySQL dialect and compares the text (Step 2, Call Stack).
+3. **The MySQL type compiler** calls `visit_BIGINT` (one `visit_<TYPE>` per type). It writes the base text, `BIGINT(4)`.
+4. **`_extend_numeric(type_, spec)`** is the shared helper every numeric `visit_<TYPE>` calls. It appends the MySQL-only
+   modifier words for the flags that are set, and returns the full text (Pause 1).
+
+**What should happen for this test:** step 4 sees `unsigned = True` and appends ` UNSIGNED`, giving `BIGINT(4) UNSIGNED`.
+With `zerofill` too, it gives `BIGINT(4) UNSIGNED ZEROFILL`.
+
+**Where it goes off:** step 4 only has a check for `zerofill`. The `unsigned` flag is stored correctly in step 1, but
+nothing ever reads it.
+
+**Say:** "A MySQL type object stores its options as attributes. The type compiler has one `visit_` method per type that
+writes the base name, like `BIGINT(4)`, and then all the numeric ones call `_extend_numeric` to append the modifier words.
+So if a modifier is missing for every numeric type, `_extend_numeric` is the one place to look."
+
+### The bug, explained
+**In one sentence:** `_extend_numeric`, the function that adds MySQL's numeric modifiers to the type's DDL, only
+checks `zerofill`, so `unsigned=True` is silently ignored, and `UNSIGNED` never appears.
+
+**Connecting the pieces:**
+1. **Symptom:** 21 failures, all with `UNSIGNED` in the name, e.g. `'BIGINT(4)' != 'BIGINT(4) UNSIGNED'`. The
+   ZEROFILL cases still get `ZEROFILL`, so the modifier code runs. It just skips one modifier.
+2. **Step 2:** the test builds a type like `mysql.BIGINT(4, unsigned=True)` and compiles it to a string.
+3. **Pause 1:** searching for `" ZEROFILL"` finds `_extend_numeric`. With the conditional breakpoint `type_.unsigned`:
+   - the Call Stack shows `visit_BIGINT` ← … ← `assert_compile` ← `test_numeric`, so it's on the failing path.
+   - VARIABLES shows `type_.unsigned = True` and `spec = 'BIGINT(4)'`.
+   - The function returns `spec` unchanged.
+
+**Why this is the problem:** a **missing check**. The flag is stored on the type correctly (`type_.unsigned = True`),
+and this is the function every numeric `visit_<TYPE>` calls to add modifiers, but it only has an `if` for one of them:
+| type | flags | expected | got |
+|---|---|---|---|
+| `BIGINT(4, unsigned=True)` | unsigned | `BIGINT(4) UNSIGNED` | `BIGINT(4)` ❌ |
+| `BIGINT(4, zerofill=True)` | zerofill | `BIGINT(4) ZEROFILL` | `BIGINT(4) ZEROFILL` ✅ |
+| `BIGINT(4, unsigned=True, zerofill=True)` | both | `BIGINT(4) UNSIGNED ZEROFILL` | `BIGINT(4) ZEROFILL` ❌ |
+
+**Say:** "The `unsigned` flag is set on the type, and this is the one function that appends MySQL's numeric modifiers.
+It handles ZEROFILL and never checks UNSIGNED, so the word is just never written. I'll add the same kind of check
+for UNSIGNED."
+
+### The fix, explained
+```python
+if type_.unsigned:           # new
+    spec += " UNSIGNED"      # new
+if type_.zerofill:
+    spec += " ZEROFILL"
+```
+**What each part does:**
+- `if type_.unsigned:` reads the flag that VARIABLES showed is `True`.
+- `spec += " UNSIGNED"` appends the word with a leading space, the same way ZEROFILL is appended.
+- **Why before ZEROFILL:** the expected strings are `... UNSIGNED ZEROFILL`, and that's the order MySQL writes them in.
+
+**Before vs after** (real compiled output):
+| type | before | after |
+|---|---|---|
+| `BIGINT(4, unsigned=True)` | `BIGINT(4)` | `BIGINT(4) UNSIGNED` ✅ |
+| `BIGINT(4, unsigned=True, zerofill=True)` | `BIGINT(4) ZEROFILL` | `BIGINT(4) UNSIGNED ZEROFILL` ✅ |
+| `BIGINT(4)` / `BIGINT(4, zerofill=True)` | unchanged | unchanged |
+
+**Why this fixes all 21 tests:** every numeric MySQL type (`BIGINT`, `TINYINT`, `DECIMAL`, …) and the boolean-as-TINYINT
+case go through `_extend_numeric`, so one check covers all of them. Verified: `test_clsregistry.py` +
+`mysql/test_types.py` gives **143 passed**.
+
+**What it doesn't change:** types without `unsigned=True` produce exactly the same DDL as before.
+
+**Prove it (same breakpoint):** F10, and `spec` becomes `'BIGINT(4) UNSIGNED'`.
+
+### Part 2 summary
+| Pause | Question | How you got there | Answer | Next question |
+|---|---|---|---|---|
+| 1 | Who appends modifiers, and does it check `unsigned`? | Cmd+Shift+F `" ZEROFILL"` → conditional bp `type_.unsigned` | Call Stack confirms the path; `unsigned=True` is never checked | add it before ZEROFILL |
+
+---
+
+## Part 3 (Issue #3): The class registry keeps one marker (`test/orm/declarative/test_clsregistry.py`, 2 tests)
+
+### Step 0: Run the issue's command
+**Why:** the issue names the two tests and gives the count to expect, so I check I can reproduce it first. I keep my
+Issue #2 fix in place, as the issue says.
+```
+python -m pytest test/orm/declarative/test_clsregistry.py
 FAILED test/orm/declarative/test_clsregistry.py::ClsRegistryTest::test_class_cleanout
 FAILED test/orm/declarative/test_clsregistry.py::ClsRegistryTest::test_dupe_classes_cleanout
-2 failed, 17246 passed, 586 skipped in 73.79s
+2 failed, 19 passed
 ```
-**Say:** "Two failures out of 17,000, both `cleanout` tests in the class registry, so probably one bug. I'll start with
-the simpler one, `test_class_cleanout`."
+**Say:** "That matches the issue: 2 failed, 19 passed, and they're the two `cleanout` tests it names. Both are about the
+class registry, so probably one bug. I'll start with the simpler one, `test_class_cleanout`."
 
 ### Step 1: Read the failure
 ```
@@ -269,165 +442,14 @@ Non-empty markers still do nothing.
 **Prove it (same breakpoint):** F10 past the `if`, and `_registries.discard(self)` now runs. Then at the test's line 250,
 `len(clsregistry._registries)` is `0`.
 
-### Bug 1 summary
+### Part 3 summary
 | Pause | Question | How you got there | Answer | Next question |
 |---|---|---|---|---|
 | 1 | What's left over? | traceback `test_clsregistry.py:250` | root `_ModuleMarker`, empty, `parent = None` | who removes markers? |
 | 2 | Why isn't it removed? | Cmd+click `_registries` → Find All References → conditional bp `self.parent is None` | `if not contents and parent is not None` skips the discard | split the condition |
 
----
-
-## Bug 2: MySQL drops `UNSIGNED` (`test/dialect/mysql/test_types.py`, 21 tests)
-
-### Step 0/1: The failures and the message
-```
-FAILED test/dialect/mysql/test_types.py::TypeCompileTest::test_numeric[BIGINT-args35-kw35-BIGINT(4) UNSIGNED]
-FAILED ...test_numeric[BIGINT-args37-kw37-BIGINT(4) UNSIGNED ZEROFILL]
-FAILED ...test_boolean_compile[type_3-TINYINT(1) UNSIGNED]
-... 21 in total, all with UNSIGNED in the name
-AssertionError: 'BIGINT(4)' != 'BIGINT(4) UNSIGNED' on dialect <...MySQLDialect_mysqldb ...>
-```
-**Say:** "Every failure has UNSIGNED in its name, and the output is just missing that word. The ZEROFILL cases still get
-ZEROFILL, so whatever appends those modifiers does run. Only the UNSIGNED part is missing."
-
-### Step 2: The test
-Cmd+click the `test_types.py` line in the traceback:
-```python
-def test_numeric(self, type_, args, kw, res):
-    type_inst = type_(*args, **kw)
-    self.assert_compile(type_inst, res)
-```
-It compiles a type such as `mysql.BIGINT(4, unsigned=True)` and compares the result with the expected DDL string.
-
-### Pause 1: Which code appends the modifiers, and does it look at `unsigned`?
-**Where we are:** `ZEROFILL` gets added and `UNSIGNED` doesn't, and they're the same kind of modifier.
-
-**Question:** where's the code that appends `ZEROFILL`? The `UNSIGNED` code should be right next to it, and I want to
-see why it doesn't run. This is wrong output, so I find **who writes the text**, starting from the part that works.
-
-**Get there:**
-1. Cmd+Shift+F `" ZEROFILL"`, limited to `lib/`. **Why that text:** it's the word from the test names, with the
-   leading space it has in the output. There's one hit that appends it, in `lib/sqlalchemy/dialects/mysql/base.py`:
-   ```python
-   def _extend_numeric(self, type_, spec):
-       "Extend a numeric-type declaration with MySQL specific extensions."
-       if not self._mysql_type(type_):
-           return spec
-       if type_.zerofill:
-           spec += " ZEROFILL"
-       return spec
-   ```
-   Reading it: **nothing looks at `unsigned`**. But first I check it with the debugger, to be sure this is really on the
-   failing test's path.
-2. Click left of `if type_.zerofill:` (red dot) → right-click it → Edit Breakpoint → `type_.unsigned`.
-   - **Why a condition here:** `test_numeric` is parametrized, so the ▶ next to it runs dozens of type cases.
-   - **Why that text:** `unsigned` is the flag the test passes as `unsigned=True`, so the breakpoint stops only for the failing cases.
-   - Alternative: in the Testing panel, expand `test_numeric` and debug just the `BIGINT-args35-...UNSIGNED` case.
-3. In `test/dialect/mysql/test_types.py`, **right-click the ▶ next to `def test_numeric` → Debug Test**.
-
-**Understand the code (show how you know):** when it stops, I use the CALL STACK to see how I got here:
-| I read / click / see | So I know |
-|---|---|
-| Scroll up from `_extend_numeric` to its class: `class MySQLTypeCompiler(compiler.GenericTypeCompiler)`, full of methods named `visit_NUMERIC`, `visit_BIGINT`, `visit_MEDIUMINT`… | A **type compiler** turns type objects into SQL text, with one `visit_<TYPE>` method per type |
-| CALL STACK: click the frame below `visit_BIGINT`, `_compiler_dispatch` in `visitors.py`. Docstring: *"Look for an attribute named `visit_<visit_name>` on the visitor, and call it"* | That's how `visit_BIGINT` was picked: by the type's name |
-| Click the `visit_BIGINT` frame: `"BIGINT(%(display_width)s)" % {...}`, passed to `self._extend_numeric(type_, ...)` | It builds the base text, `BIGINT(4)`, and hands it to `_extend_numeric` to finish |
-| `_extend_numeric`'s docstring: *"Extend a numeric-type declaration with MySQL specific extensions"*, then `if type_.zerofill: spec += " ZEROFILL"` → `return spec` | It adds a word for each MySQL-only flag that's set, and returns the result |
-| Its first lines: `if not self._mysql_type(type_): return spec`. Cmd+click `_mysql_type`: `return isinstance(type_, (_StringType, _NumericCommonType))` | That's just a guard: only MySQL's own types have these flags |
-
-**Look:**
-| I want to know | Look at / type | Why I know to type that | You see |
+## Summary (both parts)
+| Part | Tests | Decision line | Fix |
 |---|---|---|---|
-| Is this on the failing test's path? | CALL STACK | always look here first | `_extend_numeric` ← `visit_BIGINT` (or another `visit_<TYPE>`) ← … ← `assert_compile` ← `test_numeric` |
-| Is the flag set? | VARIABLES → `type_` → `unsigned`, `zerofill` | in VARIABLES | `unsigned = True`, `zerofill = False` |
-| What's the text so far? | VARIABLES → `spec` | in VARIABLES | `'BIGINT(4)'` |
-| What gets returned? | F10 twice | stepping | `zerofill` is False, so it returns `'BIGINT(4)'` unchanged |
-
-**Answer:** the flag is set on the type, and this is the function that appends modifiers, but it never looks at `unsigned`.
-
-**Next question (the fix):** add UNSIGNED the same way ZEROFILL is added. In which order? The expected strings say
-`... UNSIGNED ZEROFILL`, so UNSIGNED goes first.
-
-**Say:** "The flag is set on the type, and this function is where the modifiers get appended. It never looks at
-unsigned. That's the bug."
-
-### How the code works (what the investigation taught us)
-**The path:**
-1. **`mysql.BIGINT(4, unsigned=True)`** creates a type object that stores its options: `display_width = 4`,
-   `unsigned = True`, `zerofill = False` (seen in VARIABLES, Pause 1).
-2. **`assert_compile(type_inst, res)`** compiles the type with the MySQL dialect and compares the text (Step 2, Call Stack).
-3. **The MySQL type compiler** calls `visit_BIGINT` (one `visit_<TYPE>` per type). It writes the base text, `BIGINT(4)`.
-4. **`_extend_numeric(type_, spec)`** is the shared helper every numeric `visit_<TYPE>` calls. It appends the MySQL-only
-   modifier words for the flags that are set, and returns the full text (Pause 1).
-
-**What should happen for this test:** step 4 sees `unsigned = True` and appends ` UNSIGNED`, giving `BIGINT(4) UNSIGNED`.
-With `zerofill` too, it gives `BIGINT(4) UNSIGNED ZEROFILL`.
-
-**Where it goes off:** step 4 only has a check for `zerofill`. The `unsigned` flag is stored correctly in step 1, but
-nothing ever reads it.
-
-**Say:** "A MySQL type object stores its options as attributes. The type compiler has one `visit_` method per type that
-writes the base name, like `BIGINT(4)`, and then all the numeric ones call `_extend_numeric` to append the modifier words.
-So if a modifier is missing for every numeric type, `_extend_numeric` is the one place to look."
-
-### The bug, explained
-**In one sentence:** `_extend_numeric`, the function that adds MySQL's numeric modifiers to the type's DDL, only
-checks `zerofill`, so `unsigned=True` is silently ignored, and `UNSIGNED` never appears.
-
-**Connecting the pieces:**
-1. **Symptom:** 21 failures, all with `UNSIGNED` in the name, e.g. `'BIGINT(4)' != 'BIGINT(4) UNSIGNED'`. The
-   ZEROFILL cases still get `ZEROFILL`, so the modifier code runs. It just skips one modifier.
-2. **Step 2:** the test builds a type like `mysql.BIGINT(4, unsigned=True)` and compiles it to a string.
-3. **Pause 1:** searching for `" ZEROFILL"` finds `_extend_numeric`. With the conditional breakpoint `type_.unsigned`:
-   - the Call Stack shows `visit_BIGINT` ← … ← `assert_compile` ← `test_numeric`, so it's on the failing path.
-   - VARIABLES shows `type_.unsigned = True` and `spec = 'BIGINT(4)'`.
-   - The function returns `spec` unchanged.
-
-**Why this is the problem:** a **missing check**. The flag is stored on the type correctly (`type_.unsigned = True`),
-and this is the function every numeric `visit_<TYPE>` calls to add modifiers, but it only has an `if` for one of them:
-| type | flags | expected | got |
-|---|---|---|---|
-| `BIGINT(4, unsigned=True)` | unsigned | `BIGINT(4) UNSIGNED` | `BIGINT(4)` ❌ |
-| `BIGINT(4, zerofill=True)` | zerofill | `BIGINT(4) ZEROFILL` | `BIGINT(4) ZEROFILL` ✅ |
-| `BIGINT(4, unsigned=True, zerofill=True)` | both | `BIGINT(4) UNSIGNED ZEROFILL` | `BIGINT(4) ZEROFILL` ❌ |
-
-**Say:** "The `unsigned` flag is set on the type, and this is the one function that appends MySQL's numeric modifiers.
-It handles ZEROFILL and never checks UNSIGNED, so the word is just never written. I'll add the same kind of check
-for UNSIGNED."
-
-### The fix, explained
-```python
-if type_.unsigned:           # new
-    spec += " UNSIGNED"      # new
-if type_.zerofill:
-    spec += " ZEROFILL"
-```
-**What each part does:**
-- `if type_.unsigned:` reads the flag that VARIABLES showed is `True`.
-- `spec += " UNSIGNED"` appends the word with a leading space, the same way ZEROFILL is appended.
-- **Why before ZEROFILL:** the expected strings are `... UNSIGNED ZEROFILL`, and that's the order MySQL writes them in.
-
-**Before vs after** (real compiled output):
-| type | before | after |
-|---|---|---|
-| `BIGINT(4, unsigned=True)` | `BIGINT(4)` | `BIGINT(4) UNSIGNED` ✅ |
-| `BIGINT(4, unsigned=True, zerofill=True)` | `BIGINT(4) ZEROFILL` | `BIGINT(4) UNSIGNED ZEROFILL` ✅ |
-| `BIGINT(4)` / `BIGINT(4, zerofill=True)` | unchanged | unchanged |
-
-**Why this fixes all 21 tests:** every numeric MySQL type (`BIGINT`, `TINYINT`, `DECIMAL`, …) and the boolean-as-TINYINT
-case go through `_extend_numeric`, so one check covers all of them. Verified: `test_clsregistry.py` +
-`mysql/test_types.py` gives **143 passed**.
-
-**What it doesn't change:** types without `unsigned=True` produce exactly the same DDL as before.
-
-**Prove it (same breakpoint):** F10, and `spec` becomes `'BIGINT(4) UNSIGNED'`.
-
-### Bug 2 summary
-| Pause | Question | How you got there | Answer | Next question |
-|---|---|---|---|---|
-| 1 | Who appends modifiers, and does it check `unsigned`? | Cmd+Shift+F `" ZEROFILL"` → conditional bp `type_.unsigned` | Call Stack confirms the path; `unsigned=True` is never checked | add it before ZEROFILL |
-
-## Summary (both bugs)
-| Bug | Tests | Decision line | Fix |
-|---|---|---|---|
-| 1 | 2 `cleanout` tests | `clsregistry._ModuleMarker._remove_item` | always discard when empty, and only call the parent if there is one |
-| 2 | 21 MySQL `UNSIGNED` tests | `mysql/base.py` `_extend_numeric` | add the `type_.unsigned` check before zerofill |
+| 2 (Issue #2) | 21 MySQL `UNSIGNED` tests | `mysql/base.py` `_extend_numeric` | add the `type_.unsigned` check before zerofill |
+| 3 (Issue #3) | 2 `cleanout` tests | `clsregistry._ModuleMarker._remove_item` | always discard when empty, and only call the parent if there is one |

@@ -11,11 +11,15 @@ Practice projects here, each with a `SOLUTION.md` that walks through every bug i
 | mako | 3 (lookup on a directory, `pass` before a comment, missing `visit_arg`) | 11 | [mako/SOLUTION.md](mako/SOLUTION.md) |
 | colander | 2 (`All` message list, empty-sequence default) | 4 | [colander-bugsquash-main/SOLUTION.md](colander-bugsquash-main/SOLUTION.md) |
 | requests | 1 (file body not rewound on 307 redirect) | 2 | [requests-master/SOLUTION.md](requests-master/SOLUTION.md) |
-| sqlalchemy | 2 (root registry marker never discarded, MySQL `UNSIGNED` dropped) | 23 | [sqlalchemy-main/SOLUTION.md](sqlalchemy-main/SOLUTION.md) |
+| sqlalchemy | 2, as GitHub issues: #2 MySQL `UNSIGNED` dropped, #3 root registry marker never discarded | 21 + 2 | [sqlalchemy-main/SOLUTION.md](sqlalchemy-main/SOLUTION.md) |
 
 **mako and requests are unfixed** (their bugs are live: 11 and 2 failing tests), ready to practise. Their fixes are
 only in their SOLUTION.md files. colander and sqlalchemy still have their fixes applied: at each fix site, a `# BUG`
 comment keeps the original buggy code (commented out) and explains how it was found and why the fix works.
+
+> **sqlalchemy is different:** it comes as GitHub issues (#1 setup, #2 and #3 one bug each). Each issue gives the
+> exact setup, the test command and the expected counts. Follow those instead of Step 0's "run the whole suite"
+> (see [sqlalchemy-main/SOLUTION.md](sqlalchemy-main/SOLUTION.md)). Every other project uses Step 0 as written.
 
 > Reminder (see [root README](../README.md)): in the interview you open only the unzipped
 > project and follow its setup. There are no custom launch configs. Run **Python: Configure Tests** once,
