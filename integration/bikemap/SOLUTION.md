@@ -37,16 +37,22 @@ Each pair is **[longitude, latitude]** (GeoJSON order, which is easy to get back
 **Say:** "The coordinates are under features[0].geometry.coordinates, and GeoJSON puts longitude first. I'll remember that when I build lat/lon objects."
 
 ### Write
-The whole file. `# NEW` = added in this part:
+The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
-import json                                    # NEW: the ride files are JSON
+# NEW: The ride and landmark files are JSON.
+import json
 
 
-# NEW: Part 1: parse JSON
-with open("ride-simple.json") as f:            # NEW: data files sit next to the script; run from the project root
-    ride = json.load(f)["features"][0]["geometry"]["coordinates"]   # NEW: nested: seen by opening the file
-for coord in ride[:10]:                        # NEW: the first 10 points
-    print(coord)                               # NEW: [lon, lat]: GeoJSON puts longitude first
+# NEW: Part 1: parse JSON.
+# The data files sit next to the script; run from the project root. The coordinates are
+# nested under features[0].geometry.coordinates (seen by opening the file).
+with open("ride-simple.json") as f:
+    ride = json.load(f)["features"][0]["geometry"]["coordinates"]
+
+# NEW: Print the first 10 points. Each is [longitude, latitude]: GeoJSON puts longitude FIRST,
+# which is easy to get backwards later.
+for coord in ride[:10]:
+    print(coord)
 ```
 Output: `[-122.2851, 47.55126]` … `[-122.28767, 47.55127]` (10 lines). `len(ride)` is 495.
 
@@ -59,30 +65,45 @@ Output: `[-122.2851, 47.55126]` … `[-122.28767, 47.55127]` (10 lines). `len(ri
 and returns **PNG bytes**.
 
 ### Write
-The whole file. `# NEW` = added in this part:
+The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
-import json                                    # the ride files are JSON
-import requests                                # NEW: POST the map request
+# The ride and landmark files are JSON.
+import json
+# NEW: POST the map request to the staticmap service (Part 2).
+import requests
 
-MAP_URL = "https://staticmap.stripesandbox.com/map.png"   # NEW: README: the map service URL
-MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}   # NEW: copied from staticmap_example.json
-
-
-# Part 1: parse JSON
-with open("ride-simple.json") as f:            # data files sit next to the script; run from the project root
-    ride = json.load(f)["features"][0]["geometry"]["coordinates"]   # nested: seen by opening the file
-for coord in ride[:10]:                        # the first 10 points
-    print(coord)                               # [lon, lat]: GeoJSON puts longitude first
+# NEW: The map service URL is from the README. The map settings (center, size, zoom) are
+# copied from staticmap_example.json, and every part reuses them.
+MAP_URL = "https://staticmap.stripesandbox.com/map.png"
+MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}
 
 
-# NEW: Part 2: draw a map
-def render(filename, body):                    # NEW: Parts 3-5 call this again, so one helper
-    response = requests.post(MAP_URL, json=body)   # NEW: POST with a JSON body (2-staticmap.md)
-    print(filename, response.status_code)      # NEW: not 200? print response.text: it's an error message
-    with open(filename, "wb") as f:            # NEW: "wb": the response is PNG bytes
-        f.write(response.content)              # NEW: .content = bytes (.text would corrupt the image)
+# Part 1: parse JSON.
+# The data files sit next to the script; run from the project root. The coordinates are
+# nested under features[0].geometry.coordinates (seen by opening the file).
+with open("ride-simple.json") as f:
+    ride = json.load(f)["features"][0]["geometry"]["coordinates"]
 
-render("bikemap2.png", MAP)                    # NEW: just the map, no markers or paths
+# Print the first 10 points. Each is [longitude, latitude]: GeoJSON puts longitude FIRST,
+# which is easy to get backwards later.
+for coord in ride[:10]:
+    print(coord)
+
+
+# NEW: Part 2: draw a map.
+# Parts 3-5 each draw a map too, so this is the one helper worth writing.
+def render(filename, body):
+    # NEW: 2-staticmap.md: POST with a JSON body. json= serializes the dict and sets the content type.
+    response = requests.post(MAP_URL, json=body)
+    # NEW: Not 200? Print response.text: it's probably an error message, not an image.
+    print(filename, response.status_code)
+    # NEW: The response is PNG bytes, so write binary ("wb") from .content (.text would corrupt it).
+    with open(filename, "wb") as f:
+        f.write(response.content)
+
+
+# NEW: Just the map: no markers or paths yet. Open bikemap2.png to check it.
+render("bikemap2.png", MAP)
 ```
 **Why:**
 - `json=body` serializes the dict and sets the JSON content type.
@@ -103,48 +124,70 @@ Open `bikemap2.png` to check it.
 - 10 segments = **11 points**. That's the key detail.
 
 ### Write
-The whole file. `# NEW` = added in this part:
+The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
-import json                                    # the ride files are JSON
-import requests                                # POST the map request
+# The ride and landmark files are JSON.
+import json
+# POST the map request to the staticmap service (Part 2).
+import requests
 
-MAP_URL = "https://staticmap.stripesandbox.com/map.png"   # README: the map service URL
-MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}   # copied from staticmap_example.json
-
-
-# Part 1: parse JSON
-with open("ride-simple.json") as f:            # data files sit next to the script; run from the project root
-    ride = json.load(f)["features"][0]["geometry"]["coordinates"]   # nested: seen by opening the file
-for coord in ride[:10]:                        # the first 10 points
-    print(coord)                               # [lon, lat]: GeoJSON puts longitude first
+# The map service URL is from the README. The map settings (center, size, zoom) are
+# copied from staticmap_example.json, and every part reuses them.
+MAP_URL = "https://staticmap.stripesandbox.com/map.png"
+MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}
 
 
-# Part 2: draw a map
-def render(filename, body):                    # Parts 3-5 call this again, so one helper
-    response = requests.post(MAP_URL, json=body)   # POST with a JSON body (2-staticmap.md)
-    print(filename, response.status_code)      # not 200? print response.text: it's an error message
-    with open(filename, "wb") as f:            # "wb": the response is PNG bytes
-        f.write(response.content)              # .content = bytes (.text would corrupt the image)
+# Part 1: parse JSON.
+# The data files sit next to the script; run from the project root. The coordinates are
+# nested under features[0].geometry.coordinates (seen by opening the file).
+with open("ride-simple.json") as f:
+    ride = json.load(f)["features"][0]["geometry"]["coordinates"]
 
-render("bikemap2.png", MAP)                    # just the map, no markers or paths
+# Print the first 10 points. Each is [longitude, latitude]: GeoJSON puts longitude FIRST,
+# which is easy to get backwards later.
+for coord in ride[:10]:
+    print(coord)
 
 
-# NEW: Part 3: dashed paths
-positions = []                                 # NEW: staticmap wants {"lat", "lon"} objects
-for lon, lat in ride:                          # NEW: unpack in GeoJSON order: lon first
-    positions.append({"lat": lat, "lon": lon})   # NEW
+# Part 2: draw a map.
+# Parts 3-5 each draw a map too, so this is the one helper worth writing.
+def render(filename, body):
+    # 2-staticmap.md: POST with a JSON body. json= serializes the dict and sets the content type.
+    response = requests.post(MAP_URL, json=body)
+    # Not 200? Print response.text: it's probably an error message, not an image.
+    print(filename, response.status_code)
+    # The response is PNG bytes, so write binary ("wb") from .content (.text would corrupt it).
+    with open(filename, "wb") as f:
+        f.write(response.content)
 
-markers = [   # NEW
-    {"color": "white", "label": "Start", "coord": positions[0]},    # NEW: the issue: white Start at the first point
-    {"color": "blue", "label": "Stripe", "coord": positions[-1]},   # NEW: blue Stripe at the last
-]   # NEW
 
-colors = ["blue", "brown"]                     # NEW: alternate: blue, brown, blue...
-paths = []   # NEW
-for i in range(0, len(positions) - 1, 10):     # NEW: step 10 segments; len - 1 avoids a 1-point last path
-    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})   # NEW: 10 segments = 11 points; shares the endpoint
+# Just the map: no markers or paths yet. Open bikemap2.png to check it.
+render("bikemap2.png", MAP)
 
-render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})   # NEW: {**MAP, ...}: copy MAP, add markers/paths
+
+# NEW: Part 3: dashed paths.
+# staticmap wants {"lat", "lon"} objects. Unpack each point in GeoJSON order: lon first.
+positions = []
+for lon, lat in ride:
+    positions.append({"lat": lat, "lon": lon})
+
+# NEW: The issue: a white "Start" marker at the first point and a blue "Stripe" one at the last.
+markers = [
+    {"color": "white", "label": "Start", "coord": positions[0]},
+    {"color": "blue", "label": "Stripe", "coord": positions[-1]},
+]
+
+# NEW: The issue: paths of 10 segments, alternating blue and brown, and CONTIGUOUS (each path
+# starts where the last one ended). 10 segments = 11 points, so step by 10 and slice 11:
+# neighbours share an endpoint. len - 1 stops a 1-point path at the end.
+# (i // 10) % 2 gives path 0 blue, path 1 brown, path 2 blue...
+colors = ["blue", "brown"]
+paths = []
+for i in range(0, len(positions) - 1, 10):
+    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})
+
+# NEW: {**MAP, ...} copies the map settings and adds markers and paths, without changing MAP.
+render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})
 ```
 
 ### Why
@@ -171,81 +214,115 @@ and the last path is brown.
   full words, not `lat`/`lon`.
 
 ### Write
-The whole file. `# NEW` = added in this part:
+The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
-import json                                    # the ride files are JSON
-import math                                    # NEW: cos/sqrt/radians for the distance formula
-import requests                                # POST the map request
+# The ride and landmark files are JSON.
+import json
+# NEW: cos, sqrt and radians for the distance formula (Part 4a).
+import math
+# POST the map request to the staticmap service (Part 2).
+import requests
 
-MAP_URL = "https://staticmap.stripesandbox.com/map.png"   # README: the map service URL
-MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}   # copied from staticmap_example.json
-
-
-# Part 1: parse JSON
-with open("ride-simple.json") as f:            # data files sit next to the script; run from the project root
-    ride = json.load(f)["features"][0]["geometry"]["coordinates"]   # nested: seen by opening the file
-for coord in ride[:10]:                        # the first 10 points
-    print(coord)                               # [lon, lat]: GeoJSON puts longitude first
+# The map service URL is from the README. The map settings (center, size, zoom) are
+# copied from staticmap_example.json, and every part reuses them.
+MAP_URL = "https://staticmap.stripesandbox.com/map.png"
+MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}
 
 
-# Part 2: draw a map
-def render(filename, body):                    # Parts 3-5 call this again, so one helper
-    response = requests.post(MAP_URL, json=body)   # POST with a JSON body (2-staticmap.md)
-    print(filename, response.status_code)      # not 200? print response.text: it's an error message
-    with open(filename, "wb") as f:            # "wb": the response is PNG bytes
-        f.write(response.content)              # .content = bytes (.text would corrupt the image)
+# Part 1: parse JSON.
+# The data files sit next to the script; run from the project root. The coordinates are
+# nested under features[0].geometry.coordinates (seen by opening the file).
+with open("ride-simple.json") as f:
+    ride = json.load(f)["features"][0]["geometry"]["coordinates"]
 
-render("bikemap2.png", MAP)                    # just the map, no markers or paths
+# Print the first 10 points. Each is [longitude, latitude]: GeoJSON puts longitude FIRST,
+# which is easy to get backwards later.
+for coord in ride[:10]:
+    print(coord)
 
 
-# Part 3: dashed paths
-positions = []                                 # staticmap wants {"lat", "lon"} objects
-for lon, lat in ride:                          # unpack in GeoJSON order: lon first
+# Part 2: draw a map.
+# Parts 3-5 each draw a map too, so this is the one helper worth writing.
+def render(filename, body):
+    # 2-staticmap.md: POST with a JSON body. json= serializes the dict and sets the content type.
+    response = requests.post(MAP_URL, json=body)
+    # Not 200? Print response.text: it's probably an error message, not an image.
+    print(filename, response.status_code)
+    # The response is PNG bytes, so write binary ("wb") from .content (.text would corrupt it).
+    with open(filename, "wb") as f:
+        f.write(response.content)
+
+
+# Just the map: no markers or paths yet. Open bikemap2.png to check it.
+render("bikemap2.png", MAP)
+
+
+# Part 3: dashed paths.
+# staticmap wants {"lat", "lon"} objects. Unpack each point in GeoJSON order: lon first.
+positions = []
+for lon, lat in ride:
     positions.append({"lat": lat, "lon": lon})
 
+# The issue: a white "Start" marker at the first point and a blue "Stripe" one at the last.
 markers = [
-    {"color": "white", "label": "Start", "coord": positions[0]},    # the issue: white Start at the first point
-    {"color": "blue", "label": "Stripe", "coord": positions[-1]},   # blue Stripe at the last
+    {"color": "white", "label": "Start", "coord": positions[0]},
+    {"color": "blue", "label": "Stripe", "coord": positions[-1]},
 ]
 
-colors = ["blue", "brown"]                     # alternate: blue, brown, blue...
+# The issue: paths of 10 segments, alternating blue and brown, and CONTIGUOUS (each path
+# starts where the last one ended). 10 segments = 11 points, so step by 10 and slice 11:
+# neighbours share an endpoint. len - 1 stops a 1-point path at the end.
+# (i // 10) % 2 gives path 0 blue, path 1 brown, path 2 blue...
+colors = ["blue", "brown"]
 paths = []
-for i in range(0, len(positions) - 1, 10):     # step 10 segments; len - 1 avoids a 1-point last path
-    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})   # 10 segments = 11 points; shares the endpoint
+for i in range(0, len(positions) - 1, 10):
+    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})
 
-render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})   # {**MAP, ...}: copy MAP, add markers/paths
+# {**MAP, ...} copies the map settings and adds markers and paths, without changing MAP.
+render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})
 
 
-# NEW: Part 4a: landmarks
-def distance(lat1, lon1, lat2, lon2):          # NEW: copied from the README / issue text (not in any code file)
-    lat_dist = 110.25   # NEW
-    dy = lat2 - lat1   # NEW
-    dx = (lon2 - lon1) * math.cos(math.radians(lat1))   # NEW
-    return lat_dist * math.sqrt(dx*dx + dy*dy)   # NEW
+# NEW: Part 4a: landmarks.
+# The distance formula is printed in the README / issue text (not in any code file), so copy it in.
+def distance(lat1, lon1, lat2, lon2):
+    lat_dist = 110.25
+    dy = lat2 - lat1
+    dx = (lon2 - lon1) * math.cos(math.radians(lat1))
+    return lat_dist * math.sqrt(dx*dx + dy*dy)
 
-with open("ride-altitude-timestamp-name.json") as f:   # NEW
-    ride4 = json.load(f)["features"][0]["geometry"]["coordinates"]   # NEW: each point: [lon, lat, altitude, timestamp, name]
-with open("landmarks.json") as f:   # NEW
-    landmarks = json.load(f)["landmarks"]      # NEW: full words: latitude / longitude / altitude / place
 
-markers4 = []   # NEW
-for landmark in landmarks:   # NEW
-    nearest = None                             # NEW: keep the best so far
-    nearest_dist = None   # NEW
-    for point in ride4:                        # NEW: 495 points x 9 landmarks: fast enough
-        d = distance(landmark["latitude"], landmark["longitude"], point[1], point[0])   # NEW: point[1] = lat, point[0] = lon
-        if nearest is None or d < nearest_dist:   # NEW
-            nearest = point   # NEW
-            nearest_dist = d   # NEW
-    lon, lat, altitude, timestamp, name = nearest   # NEW: name every field, so the color line reads like the spec
+# NEW: A new ride file: each point is [lon, lat, altitude, timestamp, name]. landmarks.json uses
+# full words (latitude, longitude, altitude, place), not lat/lon.
+with open("ride-altitude-timestamp-name.json") as f:
+    ride4 = json.load(f)["features"][0]["geometry"]["coordinates"]
+with open("landmarks.json") as f:
+    landmarks = json.load(f)["landmarks"]
 
-    markers4.append({"color": "white", "label": landmark["place"],   # NEW
-                     "coord": {"lat": landmark["latitude"], "lon": landmark["longitude"]}})   # NEW: the landmark itself
-    color = "red" if altitude < landmark["altitude"] else "green"   # NEW: lower ride point -> red; equal counts as green
-    markers4.append({"color": color, "label": name, "coord": {"lat": lat, "lon": lon}})     # NEW: the nearest ride point
-    print(landmark["place"], "->", name, altitude, landmark["altitude"], color)          # NEW: spot-check by hand
+markers4 = []
+for landmark in landmarks:
+    # NEW: Find the nearest ride point with a plain "keep the best so far" loop. 495 points x 9
+    # landmarks is fast enough. point[1] is lat and point[0] is lon: GeoJSON order again.
+    nearest = None
+    nearest_dist = None
+    for point in ride4:
+        d = distance(landmark["latitude"], landmark["longitude"], point[1], point[0])
+        if nearest is None or d < nearest_dist:
+            nearest = point
+            nearest_dist = d
+    # NEW: Name every field of the nearest point, so the color rule below reads like the spec.
+    lon, lat, altitude, timestamp, name = nearest
 
-render("bikemap4a.png", {**MAP, "markers": markers4})   # NEW
+    # NEW: One white marker on the landmark itself...
+    markers4.append({"color": "white", "label": landmark["place"],
+                     "coord": {"lat": landmark["latitude"], "lon": landmark["longitude"]}})
+    # NEW: ...and one on the nearest ride point: red if the ride point is LOWER than the
+    # landmark, otherwise green ("otherwise" includes equal, so <, not <=).
+    color = "red" if altitude < landmark["altitude"] else "green"
+    markers4.append({"color": color, "label": name, "coord": {"lat": lat, "lon": lon}})
+    # NEW: Print each decision so it can be spot-checked by hand (62.8 < 73.0 -> red).
+    print(landmark["place"], "->", name, altitude, landmark["altitude"], color)
+
+render("bikemap4a.png", {**MAP, "markers": markers4})
 ```
 
 ### Why
@@ -276,109 +353,155 @@ Spot-check one by hand: 62.8 < 73.0, so red. ✓
 - Tip from the issue: extra fields like `name` in positions are ignored by staticmap, so put them in to help debugging.
 
 ### Write
-The whole file. `# NEW` = added in this part:
+The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
-import json                                    # the ride files are JSON
-import math                                    # cos/sqrt/radians for the distance formula
-from datetime import datetime                  # NEW: parse the timestamps for speed
-import requests                                # POST the map request
+# The ride and landmark files are JSON.
+import json
+# cos, sqrt and radians for the distance formula (Part 4a).
+import math
+# NEW: Parse the ride timestamps to get the time between points (Part 5).
+from datetime import datetime
+# POST the map request to the staticmap service (Part 2).
+import requests
 
-MAP_URL = "https://staticmap.stripesandbox.com/map.png"   # README: the map service URL
-MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}   # copied from staticmap_example.json
-
-
-# Part 1: parse JSON
-with open("ride-simple.json") as f:            # data files sit next to the script; run from the project root
-    ride = json.load(f)["features"][0]["geometry"]["coordinates"]   # nested: seen by opening the file
-for coord in ride[:10]:                        # the first 10 points
-    print(coord)                               # [lon, lat]: GeoJSON puts longitude first
-
-
-# Part 2: draw a map
-def render(filename, body):                    # Parts 3-5 call this again, so one helper
-    response = requests.post(MAP_URL, json=body)   # POST with a JSON body (2-staticmap.md)
-    print(filename, response.status_code)      # not 200? print response.text: it's an error message
-    with open(filename, "wb") as f:            # "wb": the response is PNG bytes
-        f.write(response.content)              # .content = bytes (.text would corrupt the image)
-
-render("bikemap2.png", MAP)                    # just the map, no markers or paths
+# The map service URL is from the README. The map settings (center, size, zoom) are
+# copied from staticmap_example.json, and every part reuses them.
+MAP_URL = "https://staticmap.stripesandbox.com/map.png"
+MAP = {"center": {"lat": 47.579, "lon": -122.31}, "width": 400, "height": 600, "zoom": 13}
 
 
-# Part 3: dashed paths
-positions = []                                 # staticmap wants {"lat", "lon"} objects
-for lon, lat in ride:                          # unpack in GeoJSON order: lon first
+# Part 1: parse JSON.
+# The data files sit next to the script; run from the project root. The coordinates are
+# nested under features[0].geometry.coordinates (seen by opening the file).
+with open("ride-simple.json") as f:
+    ride = json.load(f)["features"][0]["geometry"]["coordinates"]
+
+# Print the first 10 points. Each is [longitude, latitude]: GeoJSON puts longitude FIRST,
+# which is easy to get backwards later.
+for coord in ride[:10]:
+    print(coord)
+
+
+# Part 2: draw a map.
+# Parts 3-5 each draw a map too, so this is the one helper worth writing.
+def render(filename, body):
+    # 2-staticmap.md: POST with a JSON body. json= serializes the dict and sets the content type.
+    response = requests.post(MAP_URL, json=body)
+    # Not 200? Print response.text: it's probably an error message, not an image.
+    print(filename, response.status_code)
+    # The response is PNG bytes, so write binary ("wb") from .content (.text would corrupt it).
+    with open(filename, "wb") as f:
+        f.write(response.content)
+
+
+# Just the map: no markers or paths yet. Open bikemap2.png to check it.
+render("bikemap2.png", MAP)
+
+
+# Part 3: dashed paths.
+# staticmap wants {"lat", "lon"} objects. Unpack each point in GeoJSON order: lon first.
+positions = []
+for lon, lat in ride:
     positions.append({"lat": lat, "lon": lon})
 
+# The issue: a white "Start" marker at the first point and a blue "Stripe" one at the last.
 markers = [
-    {"color": "white", "label": "Start", "coord": positions[0]},    # the issue: white Start at the first point
-    {"color": "blue", "label": "Stripe", "coord": positions[-1]},   # blue Stripe at the last
+    {"color": "white", "label": "Start", "coord": positions[0]},
+    {"color": "blue", "label": "Stripe", "coord": positions[-1]},
 ]
 
-colors = ["blue", "brown"]                     # alternate: blue, brown, blue...
+# The issue: paths of 10 segments, alternating blue and brown, and CONTIGUOUS (each path
+# starts where the last one ended). 10 segments = 11 points, so step by 10 and slice 11:
+# neighbours share an endpoint. len - 1 stops a 1-point path at the end.
+# (i // 10) % 2 gives path 0 blue, path 1 brown, path 2 blue...
+colors = ["blue", "brown"]
 paths = []
-for i in range(0, len(positions) - 1, 10):     # step 10 segments; len - 1 avoids a 1-point last path
-    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})   # 10 segments = 11 points; shares the endpoint
+for i in range(0, len(positions) - 1, 10):
+    paths.append({"color": colors[(i // 10) % 2], "positions": positions[i:i + 11]})
 
-render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})   # {**MAP, ...}: copy MAP, add markers/paths
+# {**MAP, ...} copies the map settings and adds markers and paths, without changing MAP.
+render("bikemap3.png", {**MAP, "markers": markers, "paths": paths})
 
 
-# Part 4a: landmarks
-def distance(lat1, lon1, lat2, lon2):          # copied from the README / issue text (not in any code file)
+# Part 4a: landmarks.
+# The distance formula is printed in the README / issue text (not in any code file), so copy it in.
+def distance(lat1, lon1, lat2, lon2):
     lat_dist = 110.25
     dy = lat2 - lat1
     dx = (lon2 - lon1) * math.cos(math.radians(lat1))
     return lat_dist * math.sqrt(dx*dx + dy*dy)
 
+
+# A new ride file: each point is [lon, lat, altitude, timestamp, name]. landmarks.json uses
+# full words (latitude, longitude, altitude, place), not lat/lon.
 with open("ride-altitude-timestamp-name.json") as f:
-    ride4 = json.load(f)["features"][0]["geometry"]["coordinates"]   # each point: [lon, lat, altitude, timestamp, name]
+    ride4 = json.load(f)["features"][0]["geometry"]["coordinates"]
 with open("landmarks.json") as f:
-    landmarks = json.load(f)["landmarks"]      # full words: latitude / longitude / altitude / place
+    landmarks = json.load(f)["landmarks"]
 
 markers4 = []
 for landmark in landmarks:
-    nearest = None                             # keep the best so far
+    # Find the nearest ride point with a plain "keep the best so far" loop. 495 points x 9
+    # landmarks is fast enough. point[1] is lat and point[0] is lon: GeoJSON order again.
+    nearest = None
     nearest_dist = None
-    for point in ride4:                        # 495 points x 9 landmarks: fast enough
-        d = distance(landmark["latitude"], landmark["longitude"], point[1], point[0])   # point[1] = lat, point[0] = lon
+    for point in ride4:
+        d = distance(landmark["latitude"], landmark["longitude"], point[1], point[0])
         if nearest is None or d < nearest_dist:
             nearest = point
             nearest_dist = d
-    lon, lat, altitude, timestamp, name = nearest   # name every field, so the color line reads like the spec
+    # Name every field of the nearest point, so the color rule below reads like the spec.
+    lon, lat, altitude, timestamp, name = nearest
 
+    # One white marker on the landmark itself...
     markers4.append({"color": "white", "label": landmark["place"],
-                     "coord": {"lat": landmark["latitude"], "lon": landmark["longitude"]}})   # the landmark itself
-    color = "red" if altitude < landmark["altitude"] else "green"   # lower ride point -> red; equal counts as green
-    markers4.append({"color": color, "label": name, "coord": {"lat": lat, "lon": lon}})     # the nearest ride point
-    print(landmark["place"], "->", name, altitude, landmark["altitude"], color)          # spot-check by hand
+                     "coord": {"lat": landmark["latitude"], "lon": landmark["longitude"]}})
+    # ...and one on the nearest ride point: red if the ride point is LOWER than the
+    # landmark, otherwise green ("otherwise" includes equal, so <, not <=).
+    color = "red" if altitude < landmark["altitude"] else "green"
+    markers4.append({"color": color, "label": name, "coord": {"lat": lat, "lon": lon}})
+    # Print each decision so it can be spot-checked by hand (62.8 < 73.0 -> red).
+    print(landmark["place"], "->", name, altitude, landmark["altitude"], color)
 
 render("bikemap4a.png", {**MAP, "markers": markers4})
 
 
-# NEW: Part 5: paths colored by speed (issue5.pdf)
-def speed_color(kph):                          # NEW: ordered checks: each one means the earlier ones failed
-    if kph < 4: return "red"   # NEW
-    if kph < 7: return "blue"   # NEW
-    if kph < 10: return "brown"   # NEW
-    if kph < 15: return "gray"   # NEW
-    if kph < 20: return "orange"   # NEW
-    if kph < 25: return "white"   # NEW
-    return "green"   # NEW
+# NEW: Part 5: paths colored by speed (issue5.pdf).
+# issue5's color ranges. An ordered chain of "if < X: return" means each check only runs
+# when the earlier ones failed, so the ranges never overlap.
+def speed_color(kph):
+    if kph < 4: return "red"
+    if kph < 7: return "blue"
+    if kph < 10: return "brown"
+    if kph < 15: return "gray"
+    if kph < 20: return "orange"
+    if kph < 25: return "white"
+    return "green"
 
-paths5 = []   # NEW
-for i in range(len(ride4) - 1):                # NEW: one speed per SEGMENT (point i -> i+1)
-    lon1, lat1, _, t1, name1 = ride4[i]   # NEW
-    lon2, lat2, _, t2, name2 = ride4[i + 1]   # NEW
-    seconds = (datetime.strptime(t2, "%Y-%m-%dT%H:%M:%SZ") - datetime.strptime(t1, "%Y-%m-%dT%H:%M:%SZ")).total_seconds()   # NEW: both UTC
-    kph = distance(lat1, lon1, lat2, lon2) / (seconds / 3600)   # NEW: km / hours
-    color = speed_color(kph)   # NEW
 
-    end = {"lat": lat2, "lon": lon2, "name": name2}   # NEW: extra "name" is ignored by staticmap; helps debugging
-    if paths5 and paths5[-1]["color"] == color:      # NEW: same color as the last path: extend it
-        paths5[-1]["positions"].append(end)   # NEW
-    else:                                            # NEW: new color: start a path at this segment's start (contiguous)
-        paths5.append({"color": color, "positions": [{"lat": lat1, "lon": lon1, "name": name1}, end]})   # NEW
+paths5 = []
+# NEW: Speed belongs to a SEGMENT (point i -> i+1), so loop over len - 1 pairs.
+for i in range(len(ride4) - 1):
+    lon1, lat1, _, t1, name1 = ride4[i]
+    lon2, lat2, _, t2, name2 = ride4[i + 1]
+    # NEW: Time between the two points. strptime with the exact format; the Z is matched
+    # literally, and both are UTC, so subtracting is fine.
+    seconds = (datetime.strptime(t2, "%Y-%m-%dT%H:%M:%SZ") - datetime.strptime(t1, "%Y-%m-%dT%H:%M:%SZ")).total_seconds()
+    # NEW: km / hours = kph.
+    kph = distance(lat1, lon1, lat2, lon2) / (seconds / 3600)
+    color = speed_color(kph)
 
-render("bikemap5.png", {**MAP, "paths": paths5})   # NEW
+    # NEW: The issue: consecutive segments with the SAME color form ONE path. Same color as the
+    # last path -> just extend it with this segment's end point. New color -> start a new
+    # path at this segment's start point, so paths stay contiguous. The extra "name" field
+    # is ignored by staticmap (issue tip) but helps when debugging.
+    end = {"lat": lat2, "lon": lon2, "name": name2}
+    if paths5 and paths5[-1]["color"] == color:
+        paths5[-1]["positions"].append(end)
+    else:
+        paths5.append({"color": color, "positions": [{"lat": lat1, "lon": lon1, "name": name1}, end]})
+
+render("bikemap5.png", {**MAP, "paths": paths5})
 ```
 
 ### Why

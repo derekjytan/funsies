@@ -1,152 +1,204 @@
-import csv                                     # parse the CSV result pages
-import io                                      # csv needs a file-like object; StringIO wraps the text
-import time                                    # sleep between polls / on 429
-import uuid                                    # one new idempotency key per query
+# Parse the CSV result pages (Part 6). csv needs a file-like object, and io.StringIO wraps text as one.
+import csv
+import io
+# Sleep between status polls, and for Retry-After on a 429 (Part 4).
+import time
+# A new random idempotency key for each query (Part 3).
+import uuid
 
-import requests                                # HTTP calls
+import requests
 
-BASE_URL = "http://localhost:9000"   # the prompt: "Mock server: http://localhost:9000"
-
-
-# Part 1: Check connectivity
-response = requests.get(f"{BASE_URL}/health")  # /docs: no auth needed
-print("Part 1:", response.status_code, response.json()["status"])   # 200 + "ok" = URL and server are right
+# The prompt: "Mock server: http://localhost:9000".
+BASE_URL = "http://localhost:9000"
 
 
-# Part 2: Authenticate
-response = requests.post(                      # /docs: POST /auth/token
+# Part 1: check connectivity.
+# /docs says /health needs no auth. A 200 with "ok" proves the URL and the server are right,
+# so any later failure is in our code, not the setup.
+response = requests.get(f"{BASE_URL}/health")
+print("Part 1:", response.status_code, response.json()["status"])
+
+
+# Part 2: authenticate.
+# /docs: POST /auth/token with a JSON body. The client_id and client_secret are from the
+# prompt's table.
+response = requests.post(
     f"{BASE_URL}/auth/token",
-    json={"client_id": "hubble-cli", "client_secret": "super-secret-token-123"},   # from the prompt's table; /docs says JSON body
+    json={"client_id": "hubble-cli", "client_secret": "super-secret-token-123"},
 )
-token = response.json()["access_token"]        # field name from /docs (print the body first to see it)
-HEADERS = {"Authorization": f"Bearer {token}"}   # /docs: every other endpoint needs it
-print("Part 2:", response.status_code, token)  # 200 + a token = auth works
+# The field name access_token comes from printing the body once. /docs says every other
+# endpoint needs it as a bearer token, so build the header once and reuse it.
+token = response.json()["access_token"]
+HEADERS = {"Authorization": f"Bearer {token}"}
+print("Part 2:", response.status_code, token)
 
 
-# Part 3: Submit a query
-def submit_query(sql):                         # a function: Parts 6 and the error query submit again
-    headers = {**HEADERS, "Idempotency-Key": str(uuid.uuid4())}   # auth + one new key per query (the prompt asks for it)
-    response = requests.post(f"{BASE_URL}/queries", json={"sql": sql}, headers=headers)   # /docs: JSON body {"sql": ...}
-    print("submit:", response.status_code, response.json())       # see the status and the query id
-    return response.json()["query_id"]         # needed to poll and fetch results
+# Part 3: submit a query.
+# A function, because Part 6 and the error query submit again. The prompt asks for an
+# idempotency key: a unique ID per logical request, so a retried submit isn't run twice.
+# One new uuid4 per query. **HEADERS copies the auth header and adds the key.
+def submit_query(sql):
+    headers = {**HEADERS, "Idempotency-Key": str(uuid.uuid4())}
+    # /docs: JSON body {"sql": ...}. Print the reply to see the status and the query_id.
+    response = requests.post(f"{BASE_URL}/queries", json={"sql": sql}, headers=headers)
+    print("submit:", response.status_code, response.json())
+    # Parts 4 and 5 need the query_id to poll and fetch results.
+    return response.json()["query_id"]
 
 
+# Exactly the prompt's query.
 SQL = """SELECT merchant_id, merchant_name, owner_email, total_amount, currency, created_at
 FROM payments
 WHERE currency = 'usd'
-LIMIT 5"""                                     # exactly the prompt's query
-query_id = submit_query(SQL)                   # remember it for Parts 4-5
+LIMIT 5"""
+query_id = submit_query(SQL)
 
 
-# Part 4: Poll for completion (handle 429 with Retry-After)
-def wait_for(query_id):                        # a function: Part 6 and the error query wait too
-    while True:                                # until completed or failed
-        response = requests.get(f"{BASE_URL}/queries/{query_id}", headers=HEADERS)   # /docs: status endpoint
-        if response.status_code == 429:        # the prompt: handle rate limiting
-            wait = int(response.headers["Retry-After"])   # seconds to wait, as a string -> int
-            print("poll: 429, waiting", wait, "s")         # show it happened
-            time.sleep(wait)                   # wait exactly as long as the server says
-            continue                           # then ask again (don't read a 429 body as a status)
-        body = response.json()                 # {"status": ..., maybe "error": ...}
-        print("poll:", body["status"])         # watch it move: queued -> running -> completed
-        if body["status"] in ("completed", "failed"):   # the prompt: stop on either
-            return body                        # the caller checks which one
-        time.sleep(1)                          # don't hammer the server between polls
+# Part 4: poll for completion (handle 429 with Retry-After).
+# A function, because Part 6 and the error query wait too. Loop until the query is done.
+def wait_for(query_id):
+    while True:
+        response = requests.get(f"{BASE_URL}/queries/{query_id}", headers=HEADERS)
+        # The prompt: on a 429, wait the number of seconds in Retry-After, then ask again.
+        # Check this FIRST: a 429 body has no "status" field, so reading it would crash.
+        # Header values are strings, so int().
+        if response.status_code == 429:
+            wait = int(response.headers["Retry-After"])
+            print("poll: 429, waiting", wait, "s")
+            time.sleep(wait)
+            continue
+        # Print the status to watch it move: queued -> running -> completed.
+        body = response.json()
+        print("poll:", body["status"])
+        # Stop on BOTH completed and failed. Checking only "completed" loops forever on the
+        # error query. Return the body so the caller can see which one it was.
+        if body["status"] in ("completed", "failed"):
+            return body
+        # Not done yet: wait a second so we don't hammer the server.
+        time.sleep(1)
 
 
-result = wait_for(query_id)                    # blocks until the query is done
+# Wait for the Part 3 query to finish.
+result = wait_for(query_id)
 
 
-# Part 5: Fetch one page of CSV results
-response = requests.get(f"{BASE_URL}/queries/{query_id}/results", headers=HEADERS)   # /docs: results endpoint
-print("Part 5:", response.status_code, "X-Next-Cursor:", response.headers.get("X-Next-Cursor"))   # .get: header may be missing
-print(response.text)                           # the body is CSV text, not JSON
+# Part 5: fetch one page of CSV results.
+# The body is CSV text, not JSON, so print response.text (.json() would raise). Also print
+# X-Next-Cursor: Part 6 will follow it. .get because the last page doesn't have it.
+response = requests.get(f"{BASE_URL}/queries/{query_id}/results", headers=HEADERS)
+print("Part 5:", response.status_code, "X-Next-Cursor:", response.headers.get("X-Next-Cursor"))
+print(response.text)
 
 
-# Part 6: Fetch all result pages (follow X-Next-Cursor)
-def fetch_all(query_id):                       # every page of results, as dicts
-    rows = []                                  # all rows from all pages
-    cursor = None                              # no cursor for the first page
-    while True:                                # until there's no next cursor
-        params = {"cursor": cursor} if cursor else {}   # /docs: ?cursor=... for later pages
+# Part 6: fetch all result pages (follow X-Next-Cursor).
+# Keep requesting pages until there's no next cursor, collecting every row as a dict.
+def fetch_all(query_id):
+    rows = []
+    # No cursor for the first page.
+    cursor = None
+    while True:
+        # /docs: later pages are ?cursor=...
+        params = {"cursor": cursor} if cursor else {}
         response = requests.get(f"{BASE_URL}/queries/{query_id}/results", headers=HEADERS, params=params)
-        page = list(csv.DictReader(io.StringIO(response.text)))   # each page has its own header row
-        print("page:", len(page), "rows, next cursor:", response.headers.get("X-Next-Cursor"))   # see the paging
-        rows.extend(page)                      # add this page's rows
-        cursor = response.headers.get("X-Next-Cursor")   # the prompt: follow this header
-        if not cursor:                         # no header = last page
+        # Each page has its own header row, so parse each page separately with DictReader.
+        page = list(csv.DictReader(io.StringIO(response.text)))
+        print("page:", len(page), "rows, next cursor:", response.headers.get("X-Next-Cursor"))
+        rows.extend(page)
+        # The prompt: follow X-Next-Cursor. No header = this was the last page.
+        cursor = response.headers.get("X-Next-Cursor")
+        if not cursor:
             return rows
 
 
+# Exactly the prompt's larger query. Reuse Parts 3 and 4, then fetch every page.
 SQL_ALL = """SELECT merchant_id, merchant_name, owner_email, total_amount, currency, created_at
 FROM payments
 ORDER BY created_at DESC
-LIMIT 18"""                                    # exactly the prompt's larger query
-query_id = submit_query(SQL_ALL)               # reuse Part 3
-wait_for(query_id)                             # reuse Part 4
-rows = fetch_all(query_id)                     # all pages
-print("Part 6:", len(rows), "rows")            # should be 18
+LIMIT 18"""
+query_id = submit_query(SQL_ALL)
+wait_for(query_id)
+rows = fetch_all(query_id)
+# Should be 18: proves no page was missed or repeated.
+print("Part 6:", len(rows), "rows")
 
 
-# Part 7: Fetch classification data, cached by merchant_id
-classifications = {}                           # the cache: merchant_id -> classification
-for row in rows:                               # every payment row
-    merchant_id = row["merchant_id"]
-    if merchant_id not in classifications:     # only fetch each merchant once (the prompt: cache it)
-        response = requests.get(f"{BASE_URL}/merchants/{merchant_id}/classification", headers=HEADERS)
-        classifications[merchant_id] = response.json()   # {"region": ..., "is_sensitive": ...}
-print("Part 7:", len(classifications), "lookups for", len(rows), "rows")   # proves the cache works
-for merchant_id, c in classifications.items():
-    print(" ", merchant_id, c["region"], c["is_sensitive"])   # see the values Part 9 depends on
-
-
-# Part 8: Aggregate by (merchant_id, currency)
-groups = {}                                    # (merchant_id, currency) -> one summary dict
+# Part 7: fetch classification data, cached by merchant_id.
+# The prompt: fetch once per unique merchant and cache by merchant_id. A dict is the cache:
+# only call the API for merchants we haven't seen yet.
+classifications = {}
 for row in rows:
-    key = (row["merchant_id"], row["currency"])   # the prompt: group by both
-    if key not in groups:                      # first payment in this group: create it
+    merchant_id = row["merchant_id"]
+    if merchant_id not in classifications:
+        response = requests.get(f"{BASE_URL}/merchants/{merchant_id}/classification", headers=HEADERS)
+        classifications[merchant_id] = response.json()
+# Fewer lookups than rows proves the cache works. Print region and is_sensitive: Part 9 depends on them.
+print("Part 7:", len(classifications), "lookups for", len(rows), "rows")
+for merchant_id, c in classifications.items():
+    print(" ", merchant_id, c["region"], c["is_sensitive"])
+
+
+# Part 8: aggregate by (merchant_id, currency).
+# The prompt groups by BOTH fields, so the dict key is the tuple of the two.
+groups = {}
+for row in rows:
+    key = (row["merchant_id"], row["currency"])
+    # First payment in this group: create its summary. Name and email are display values,
+    # the same for the whole group. region comes from the Part 7 cache.
+    if key not in groups:
         groups[key] = {
             "merchant_id": row["merchant_id"],
             "currency": row["currency"],
-            "merchant_name": row["merchant_name"],   # display value (same for the whole group)
-            "owner_email": row["owner_email"],       # display value
-            "region": classifications[row["merchant_id"]]["region"],   # from the Part 7 cache
+            "merchant_name": row["merchant_name"],
+            "owner_email": row["owner_email"],
+            "region": classifications[row["merchant_id"]]["region"],
             "payment_count": 0,
             "total_amount": 0,
         }
-    groups[key]["payment_count"] += 1          # one more payment
-    groups[key]["total_amount"] += int(row["total_amount"])   # CSV values are strings
+    # Count the payment and add its amount. CSV values are strings, so int().
+    groups[key]["payment_count"] += 1
+    groups[key]["total_amount"] += int(row["total_amount"])
 
 
-# Part 9: Apply redaction rules
+# Part 9: apply redaction rules.
 for g in groups.values():
-    c = classifications[g["merchant_id"]]      # this merchant's flags
-    name_reasons = []                          # a list: a field can have more than one reason
+    c = classifications[g["merchant_id"]]
+    # Lists, because a field can have more than one reason: the prompt says that if both
+    # rules apply to owner_email, include both codes.
+    name_reasons = []
     email_reasons = []
-    if c["is_sensitive"]:                      # rule 1 and 2: sensitive merchant
+    # Rules 1 and 2: a sensitive merchant hides both the name and the email.
+    if c["is_sensitive"]:
         name_reasons.append("sensitive_merchant")
         email_reasons.append("sensitive_merchant")
-    if c["region"] == "eu":                    # rule 3: EU data policy
-        email_reasons.append("eu_data_policy") # both rules -> both codes (the prompt asks for that)
+    # Rule 3: an EU merchant hides the email.
+    if c["region"] == "eu":
+        email_reasons.append("eu_data_policy")
+    # Redact a field only if at least one rule applied to it.
     if name_reasons:
-        g["merchant_name"] = "[REDACTED]"      # redact only if a rule applied
+        g["merchant_name"] = "[REDACTED]"
     if email_reasons:
         g["owner_email"] = "[REDACTED]"
-    g["merchant_name_redaction_reason"] = ",".join(name_reasons)   # "" when not redacted
+    # Join the reasons into one column value ("" when not redacted).
+    g["merchant_name_redaction_reason"] = ",".join(name_reasons)
     g["owner_email_redaction_reason"] = ",".join(email_reasons)
 
 
-# Part 10: Print the final report
+# Part 10: print the final report.
+# The prompt's columns, in its order.
 COLUMNS = ["merchant_id", "merchant_name", "merchant_name_redaction_reason", "owner_email",
-           "owner_email_redaction_reason", "region", "payment_count", "total_amount", "currency"]   # the prompt's columns, in order
-widths = {col: max(len(col), *(len(str(g[col])) for g in groups.values())) for col in COLUMNS}   # widest value per column
-print(" | ".join(col.ljust(widths[col]) for col in COLUMNS))      # header row, padded
-print("-+-".join("-" * widths[col] for col in COLUMNS))            # separator line
+           "owner_email_redaction_reason", "region", "payment_count", "total_amount", "currency"]
+# "Readable" = lined up: each column is as wide as its longest value (or its header).
+widths = {col: max(len(col), *(len(str(g[col])) for g in groups.values())) for col in COLUMNS}
+# Header row, a separator line, then one padded row per group.
+print(" | ".join(col.ljust(widths[col]) for col in COLUMNS))
+print("-+-".join("-" * widths[col] for col in COLUMNS))
 for g in groups.values():
-    print(" | ".join(str(g[col]).ljust(widths[col]) for col in COLUMNS))   # one padded row per group
+    print(" | ".join(str(g[col]).ljust(widths[col]) for col in COLUMNS))
 
 
-# Error query: should end in "failed"
-query_id = submit_query("SELECT * FROM nonexistent_table")   # the prompt's bad query
-result = wait_for(query_id)                    # Part 4's loop must stop on "failed" too
-print("Error query:", result["status"], "-", result["error"])   # show the server's reason
+# Error query: should end in "failed".
+# The prompt's bad query. It proves Part 4's loop stops on "failed" and doesn't loop forever,
+# and we print the server's reason instead of crashing.
+query_id = submit_query("SELECT * FROM nonexistent_table")
+result = wait_for(query_id)
+print("Error query:", result["status"], "-", result["error"])
