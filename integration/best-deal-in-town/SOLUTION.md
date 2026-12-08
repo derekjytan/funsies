@@ -53,6 +53,52 @@ pick the listing that matches my card's condition."
 
 ## Part 1: Value the collection with Vendor A
 
+### Pause first: how do I read this CSV? (look it up, don't assume)
+The input is a file, `collection.csv`. Before you write the loop, ask yourself what you're reading and
+what the simplest way to read it is.
+
+**1. Look at the raw file in Python** (`python3` from the project root):
+```
+>>> open('collection.csv').readlines()[:2]
+['card_id,name,condition,qty_owned\n', 'TRG1_01_NF,Hamlet Prince of Denmark,NM,2\n']
+```
+- Line 1 is a **header**, and every line after it is a row of comma-separated values ending in `\n`.
+- So the plan is: skip the header, split each line on `,`, and look values up by column name.
+
+**Say:** "It's a CSV with a header row. I could split each line on commas myself, but Python has a csv
+module, so let me check what it gives me."
+
+**2. Look it up.** Search "python read csv with header", or check the Python docs for the `csv` module.
+The docs for `csv.DictReader` say it *"maps the information in each row to a dict whose keys are given by
+the optional fieldnames parameter. If fieldnames is omitted, the values in the first row of file f will
+be used as the fieldnames."* So the header becomes the keys, and you don't have to skip it yourself.
+(`help(csv.DictReader)` in the REPL only shows the signature, `DictReader(f, fieldnames=None, ...)`. The
+docs page is what explains it.)
+
+**3. Try it on one row before using it:**
+```
+>>> import csv
+>>> rows = list(csv.DictReader(open('collection.csv')))
+>>> rows[0]
+{'card_id': 'TRG1_01_NF', 'name': 'Hamlet Prince of Denmark', 'condition': 'NM', 'qty_owned': '2'}
+>>> len(rows)
+15
+>>> type(rows[0]['qty_owned'])
+<class 'str'>
+```
+What this shows:
+- Each row is a dict keyed by the header, so you write `card["name"]` instead of `row[1]`.
+- There are **15 rows**. The file has 16 lines, so the header isn't counted as a card.
+- `qty_owned` is the **string** `'2'`, so you'll need `int()` before multiplying.
+
+**Why not `line.split(",")`?** It works on this file (no quotes, and every line has exactly 4 fields), but
+you'd have to skip the header and strip the `\n` yourself, and it breaks if a name ever contains a comma
+inside quotes. `DictReader` handles all three.
+
+**Say:** "DictReader gives me each row as a dict keyed by the header, and it skips the header. Quantities
+come back as strings, so I'll convert them with int."
+
+### Write
 ```python
 import csv
 import os
@@ -83,7 +129,8 @@ print(f"Total: {total:.2f}")
 ```
 
 ### Why
-- **`csv.DictReader`**: rows become dicts keyed by the header, so `card["name"]` reads better than `row[1]` and skips the header for you.
+- **`csv.DictReader`**: found and tested above. Rows are dicts keyed by the header, and it skips the header row.
+- **`newline=""`**: the csv docs say to open CSV files with it (it matters for quoted fields that contain newlines).
 - **`params=`**: `requests` URL-encodes names with spaces. Building `"name=" + name` by hand breaks on `&` or `#`.
 - **`BASE_URL + "vendor-a/buylist"`**: no leading `/`. The reference warns a leading slash drops the exercise path.
 - **`data["listings"] or []`**: a vendor that isn't buying returns `"listings": null`, and looping over `None` crashes.
