@@ -131,12 +131,9 @@ what the simplest way to read it is.
 **Say:** "It's a CSV with a header row. I could split each line on commas myself, but Python has a csv
 module, so let me check what it gives me."
 
-**2. Look it up.** Search "python read csv with header", or check the Python docs for the `csv` module.
-The docs for `csv.DictReader` say it *"maps the information in each row to a dict whose keys are given by
-the optional fieldnames parameter. If fieldnames is omitted, the values in the first row of file f will
-be used as the fieldnames."* So the header becomes the keys, and you don't have to skip it yourself.
-(`help(csv.DictReader)` in the REPL only shows the signature, `DictReader(f, fieldnames=None, ...)`. The
-docs page is what explains it.)
+**2. Google it.** Search: **`python read csv file with header into dict`**
+The top answers all point to `csv.DictReader`: each row comes back as a dict keyed by the header row, so
+you don't skip the header yourself. They also open the file with `newline=""`. Copy that.
 
 **3. Try it on one row before using it:**
 ```
@@ -160,6 +157,12 @@ inside quotes. `DictReader` handles all three.
 
 **Say:** "DictReader gives me each row as a dict keyed by the header, and it skips the header. Quantities
 come back as strings, so I'll convert them with int."
+
+### Google it: the request
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Query string like `?name=...&finish=...` | `python requests get with query parameters` | `requests.get(url, params={...}, headers=...)`. It URL-encodes spaces and `&` for you |
+| Send the token | `python requests bearer token header` | `headers={"Authorization": f"Bearer {TOKEN}"}` |
 
 ### Write
 Everything goes inside the starter's `main()`:
@@ -236,7 +239,7 @@ if __name__ == "__main__":
 - **Loop straight over `csv.DictReader(f)` inside the `with`**: one pass, no extra list. The file stays open while you loop.
 - **`qty_owned`, not `min(qty, want)`**: the issue says to ignore `want`.
 - **`params=`**: `requests` URL-encodes names with spaces. Building `"name=" + name` by hand breaks on `&` or `#`.
-- **`newline=""`**: the csv docs say to open CSV files with it (it matters for quoted fields that contain newlines).
+- **`newline=""`**: every csv answer on Google opens the file with it (it matters for quoted fields that contain newlines).
 
 ### You see (earlier real run, values are per token)
 Every card had a Vendor A offer for its condition, so the no-offer list was empty:
@@ -392,6 +395,13 @@ Totals: **Vendor A 164.44**, **best offer 177.82**. B pays more on most cards, e
 
 "Explicitly" means not a blank cell: a blank looks like missing data. Pick a marker such as `N/A`, and say it out loud.
 
+### Google it: how do I write a list of dicts to a CSV?
+Search: **`python write list of dicts to csv`**
+The top answers use `csv.DictWriter(f, fieldnames=[...])`, then `writeheader()`, then `writerows(rows)`, with
+the file opened as `open("buylist.csv", "w", newline="")`. `fieldnames` sets the column order, so pass the issue's exact list.
+
+**Say:** "I have one dict per card, so DictWriter fits. fieldnames pins the issue's column order."
+
 ### Write
 The whole file, which is [python/main.py](python/main.py) (minus the `NEW:` labels). The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
@@ -490,7 +500,7 @@ def main():
     print(f"Total (best offer): {total_best:.2f}")
 
     # NEW: write buylist.csv once every row is ready. fieldnames fixes the issue's exact
-    # columns and order. newline="" is what the csv docs say (no blank lines between rows).
+    # columns and order. newline="" is what every csv example on Google uses (no blank lines between rows).
     with open("buylist.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["card_id", "condition", "qty_owned",
                                                "offer_a", "offer_b", "best_vendor", "best_offer"])

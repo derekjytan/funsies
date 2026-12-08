@@ -27,6 +27,15 @@ Code: [python/part1.py](python/part1.py), [python/part2.py](python/part2.py).
 **Say:** "Each entry is a request plus the response we got back then. The request already
 has its host, auth header and form body, so I can send it as-is."
 
+### Google it (only what you're unsure of)
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Load the JSON file into a list | `python load json file into list` | `with open(path) as f: data = json.load(f)` |
+| Send a request whose method is in a variable (POST or GET) | `python requests method from variable` | `requests.request(method, url, headers=..., data=...)` |
+| Send a body that's already `a=1&b=2` text | `python requests send raw form encoded string body` | `data="a=1&b=2"` sends it as-is. `json=` would turn it into JSON |
+
+**Say:** "The method changes per entry, so I looked up how to pass it in as a string. That's `requests.request`."
+
 ### Write
 
 ```python
@@ -241,6 +250,12 @@ ours (`response.text`). So:
 2. **Before** each request: swap any file IDs in the URL and body for ours.
 
 This works because the log is in order: an ID is always created before it's used.
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Turn the logged response body (a JSON **string**) into a dict to read `id` | `python parse json string to dict` | `json.loads(text)` (`loads` = from a string, `load` = from a file) |
+| Swap every old ID for the new one in the URL and body | `python replace substring in string` | `text.replace(old, new)` (returns a new string, so assign it back) |
 
 ### Write
 

@@ -36,6 +36,11 @@ Each pair is **[longitude, latitude]** (GeoJSON order, which is easy to get back
 
 **Say:** "The coordinates are under features[0].geometry.coordinates, and GeoJSON puts longitude first. I'll remember that when I build lat/lon objects."
 
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Load a JSON file | `python load json file` | `with open(path) as f: data = json.load(f)` |
+
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
@@ -63,6 +68,12 @@ Output: `[-122.2851, 47.55126]` … `[-122.28767, 47.55127]` (10 lines). `len(ri
 ### Look first
 `staticmap_example.json` is the request body format. The service takes **POST with a JSON body**
 and returns **PNG bytes**.
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| POST a JSON body | `python requests post json` | `requests.post(url, json=body)` (sets the JSON content type for you) |
+| Save the image that comes back | `python requests save image to file` | `open(name, "wb").write(response.content)`: `wb` + `.content` because it's bytes, not text |
 
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
@@ -351,6 +362,14 @@ Spot-check one by hand: 62.8 < 73.0, so red. ✓
 - **Consecutive segments with the same color form ONE path** (the example: 8.2, 7.9, 9.1 kph → one
   brown path through i…i+3).
 - Tip from the issue: extra fields like `name` in positions are ignored by staticmap, so put them in to help debugging.
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Turn `2019-08-28T21:34:23Z` into a time | `python parse iso timestamp with Z strptime` | `datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ")` (needs `from datetime import datetime`) |
+| Seconds between two times | `python difference between two datetimes in seconds` | `(t2 - t1).total_seconds()` |
+
+The distance formula isn't a search: copy it from the issue text (Part 4a).
 
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:

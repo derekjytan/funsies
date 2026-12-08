@@ -93,7 +93,7 @@ def main():
     print(f"Total (best offer): {total_best:.2f}")
 
     # write buylist.csv once every row is ready. fieldnames fixes the issue's exact
-    # columns and order. newline="" is what the csv docs say (no blank lines between rows).
+    # columns and order. newline="" is what every csv example on Google uses (no blank lines between rows).
     with open("buylist.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["card_id", "condition", "qty_owned",
                                                "offer_a", "offer_b", "best_vendor", "best_offer"])

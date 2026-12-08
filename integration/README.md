@@ -59,8 +59,9 @@ Add other imports (`json`, `csv`, `time`, …) when a part first needs them.
 2. **Plan out loud.** A few steps: load → loop → do the thing → print/check.
    - **Check what you're unsure of before you use it.** Units, types and formats: what a function returns (e.g.
      `time.time()` is *seconds* as a *float*, but the doc may want milliseconds), how to zero-pad (`f"{n:022d}"`),
-     what a header or field holds. Check in a `python3` terminal with `help(...)` and one tiny example, then
-     compare against the doc or an example file. Say what you found. Never assume a unit.
+     what a header or field holds. **Google it** (each SOLUTION.md has a "Google it" table with the exact
+     search to type), then try one tiny example in a `python3` terminal and compare it with the prompt or an
+     example file. Say what you found. Never assume a unit.
      Example: [reconciliation Part 2(a)](reconciliation/SOLUTION.md).
 3. **Code it simply.** Write what you'd type live: one loop, plain names, no helpers or error
    handling unless the part asks for it. Write **only what this part needs**, not later parts.

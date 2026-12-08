@@ -144,6 +144,12 @@ no key        -> 400 {"detail":"Missing Idempotency-Key header."}
 same key, 1st -> 202 {"query_id":"q_619778179135","status":"queued"}
 same key, 2nd -> 200 {"query_id":"q_619778179135","status":"queued"}
 ```
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| A unique random key per query | `python generate unique id` | `str(uuid.uuid4())` (needs `import uuid`) |
+| The auth header plus one more header, without changing `HEADERS` | `python merge two dicts` | `{**HEADERS, "Idempotency-Key": key}` makes a new dict |
+
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
 ```python
@@ -231,6 +237,12 @@ same query back, not a duplicate."
 ```
 The 429 has **no `status` field**. Code that does `response.json()["status"]` first would crash with `KeyError`. So the
 429 check comes **before** reading the body.
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Read a response header | `python requests get response header` | `response.headers["Retry-After"]`. It's a **string**, so wrap it in `int()` |
+| Wait N seconds | `python sleep seconds` | `time.sleep(n)` (needs `import time`) |
 
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
@@ -473,6 +485,12 @@ m_004,Paris Pharmacie,...
 ```
 **Every page repeats the header row.** Gluing the page texts together would put header lines in the middle of the
 data. Parsing each page with `csv.DictReader` handles that: it uses the header as keys and gives only data rows.
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Parse CSV that's in a string (`response.text`), not a file | `python csv dictreader from string` | `csv.DictReader(io.StringIO(text))`: `StringIO` makes the string act like a file (needs `import csv, io`) |
+| Send `?cursor=...` | `python requests query parameters` | `requests.get(url, params={"cursor": cursor})` |
 
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:
@@ -1170,6 +1188,11 @@ sensitive and in the EU, so its email shows both."
 ---
 
 ## Part 10: Print the final report
+
+### Google it
+| I need | Google | What the top answer gives |
+|---|---|---|
+| Line columns up in the terminal | `python print table aligned columns without library` | pad each value with `str(v).ljust(width)`, where width = the longest value in that column |
 
 ### Write
 The whole file. The comment above each step says what it does and why. `# NEW` = added in this part:

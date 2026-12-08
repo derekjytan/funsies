@@ -387,6 +387,9 @@ What you see:
    `error.type` (`carrier_quote_required` for pkg_004/011, `label_expired` for pkg_009/019).
    The messages say "resend **this package**", so resend only the failed ones.
 
+Google: **`python loop over two lists at the same time`** → `for a, b in zip(list1, list2):`. The results come back
+in the order you sent them, so `zip(to_send, results)` pairs each result with its package.
+
 ```python
 to_send = []
 for package in packages:

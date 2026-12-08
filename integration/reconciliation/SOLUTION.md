@@ -51,12 +51,13 @@ Fixed width, comma separated: `ARN` 22 digits, `timestamp` 20 digits (ms since e
 ```
 So numbers are **zero-padded**. The hints say ARN is any unique number you choose, and timestamp can be "now".
 
-### Look it up before you use it (two things I'm not sure of)
-Don't guess these. Check them in a Python terminal (`python3`), out loud, before writing the loop.
+### Google it before you use it (two things I'm not sure of)
+Don't guess these. Google each one, then try the answer in a Python terminal (`python3`), out loud, before writing the loop.
 
 **1. How do I zero-pad a number to a fixed width?**
 The doc says ARN is "22 bytes; each byte is in the ASCII range '0'-'9'", and the example `0000088544000000000000`
-has leading zeros. So I need "number → string of exactly N digits, zeros on the left". Two ways, checked:
+has leading zeros. So I need "number → string of exactly N digits, zeros on the left".
+Google: **`python pad number with leading zeros fixed width`**. The top answers give `f"{n:022d}"` and `str(n).zfill(22)`. Checked:
 ```
 >>> f"{42:022d}"            # format spec: 0 = pad with zeros, 22 = width, d = integer
 '0000000000000000000042'
@@ -67,20 +68,17 @@ has leading zeros. So I need "number → string of exactly N digits, zeros on th
 >>> f"{12345678901:010d}"
 '12345678901'              # 11 digits: padding never cuts a number that's too long
 ```
-`help(str.zfill)` says it too: *"Pad a numeric string with zeros on the left, to fill a field of the given width.
-The string is never truncated."* So the width is a **minimum**: a value too big for its column would break the
+The last line shows the width is a **minimum** (padding never cuts a number): a value too big for its column would break the
 fixed width. Our amounts (≤ 10 digits) and timestamps (13 digits) fit. Say that out loud.
 
 I use `f"{x:0Nd}"` because it pads and formats the number in one step (no `str()` first).
 
 **2. What does `time.time()` return: seconds or milliseconds? Integer or not?**
-The doc wants the timestamp "in **milliseconds** since … Unix epoch". So check what Python gives:
+The doc wants the timestamp "in **milliseconds** since … Unix epoch".
+Google: **`python current unix timestamp in milliseconds`**. The top answer is `int(time.time() * 1000)`, because
+`time.time()` gives seconds as a float. Check it:
 ```
 >>> import time
->>> help(time.time)
-time() -> floating-point number
-Return the current time in seconds since the Epoch.
-Fractions of a second may be present if the system clock provides them.
 >>> time.time()
 1796619661.570836          # a float, in SECONDS
 >>> int(time.time() * 1000)
@@ -92,7 +90,7 @@ So: **seconds, as a float.** `* 1000` makes milliseconds, and `int()` drops the 
 int: `f"{time.time():020d}"` raises `ValueError: Unknown format code 'd' for object of type 'float'`.
 Check against the example file: its timestamp `1699314317603` is also 13 digits, so the unit matches.
 
-**Say:** "The doc wants milliseconds. `help(time.time)` says it returns seconds as a float, so I multiply by 1000 and
+**Say:** "The doc wants milliseconds. Google says `time.time()` returns seconds as a float, and the REPL confirms it, so I multiply by 1000 and
 take the int. Then `:020d` pads it with zeros to 20 digits, and my output matches the example line's shape."
 
 ### Write
@@ -116,7 +114,7 @@ print(total)
 
 
 # NEW: Part 2(a): print the clearing file.
-# The doc wants the timestamp in MILLISECONDS. help(time.time) says it returns SECONDS as
+# The doc wants the timestamp in MILLISECONDS. time.time() returns SECONDS as
 # a float, so multiply by 1000 and take the int (the "d" format below needs an int).
 timestamp = int(time.time() * 1000)
 
@@ -185,7 +183,7 @@ print(total)
 
 
 # Part 2(a): print the clearing file.
-# The doc wants the timestamp in MILLISECONDS. help(time.time) says it returns SECONDS as
+# The doc wants the timestamp in MILLISECONDS. time.time() returns SECONDS as
 # a float, so multiply by 1000 and take the int (the "d" format below needs an int).
 timestamp = int(time.time() * 1000)
 
@@ -287,7 +285,7 @@ print(total)
 
 
 # Part 2(a): print the clearing file.
-# The doc wants the timestamp in MILLISECONDS. help(time.time) says it returns SECONDS as
+# The doc wants the timestamp in MILLISECONDS. time.time() returns SECONDS as
 # a float, so multiply by 1000 and take the int (the "d" format below needs an int).
 timestamp = int(time.time() * 1000)
 
@@ -438,7 +436,7 @@ print(total)
 
 
 # Part 2(a): print the clearing file.
-# The doc wants the timestamp in MILLISECONDS. help(time.time) says it returns SECONDS as
+# The doc wants the timestamp in MILLISECONDS. time.time() returns SECONDS as
 # a float, so multiply by 1000 and take the int (the "d" format below needs an int).
 timestamp = int(time.time() * 1000)
 
