@@ -13,8 +13,47 @@
 Interview setup: clone, open the repo on its own, make a venv and `pip install requests`. Set the token the
 way the README says: `export BEST_DEAL_TOKEN='<provided by your interviewer>'`. If the repo has
 `check-api.sh`, run `bash check-api.sh` from the repo root: `API access is ready (HTTP 200)`.
-**Your code file starts empty**: no base URL, no token variable, no session. You write those first (below).
 Run from `python/` (the collection is `../collection.csv`).
+
+### The starter is already there: `python/main.py`
+This repo **does** come with a starter (unlike most integration rounds). It looks like this (reconstructed from
+[python/README.md](python/README.md) and the leftover starter lines in your earlier `main.py`):
+```python
+import json
+import os
+
+import requests
+
+BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"
+TOKEN = os.environ.get("BEST_DEAL_TOKEN", "")
+
+
+def main():
+    # This local example checks that your starter runs. No API request is made.
+    example = json.loads('{"message": "Best Deal in Town starter is ready."}')
+    print(example["message"])
+
+    # Begin your solution here when your interviewer provides the task.
+
+
+if __name__ == "__main__":
+    main()
+```
+**First thing: run it as-is** (`python3 main.py` from `python/`). You should see
+`Best Deal in Town starter is ready.` That proves the venv and Python work before you touch anything.
+
+What it gives you, and what you change:
+- **`BASE_URL`, `TOKEN`, `import requests`**: already done. Check them against the README out loud (same
+  URL, trailing `/`, `BEST_DEAL_TOKEN`), then keep them.
+- **`TOKEN = os.environ.get(..., "")` → `os.environ["BEST_DEAL_TOKEN"]`** (optional, one edit): with `.get` and a
+  missing token, you get a confusing `401` later. With `[...]`, you get `KeyError: 'BEST_DEAL_TOKEN'` straight away.
+- **`def main()`**: your code goes **inside** it, replacing the `example` lines. That's why every code block below
+  is indented under `def main():`.
+- **`json`**: not needed (`response.json()` parses for you). Remove it with the `example` lines.
+- **Add `import csv`** at the top when Part 1 needs it.
+
+**Say:** "There's a starter with the base URL, the token and a main function. I'll run it once to check the
+setup, then build inside main."
 
 ---
 
@@ -25,30 +64,21 @@ Run from `python/` (the collection is `../collection.csv`).
 2. Read API_REFERENCE.md for Vendor A buylist: `name` + `finish` are required. **Pass `set_code`**, or
    a name with several printings returns the *first* one. (`Prospero the Enchanter` is in the
    CSV twice, CMF1 and HSR1, which is a trap for exactly this.)
-3. Write the top of the file, then make one request and print it. Where each value comes from:
-   - **Base URL:** README ("The API base URL is: …") and the first line of API_REFERENCE.md. Keep the trailing `/`.
-   - **Token:** README says to set `BEST_DEAL_TOKEN`.
-   - **Header:** README and API_REFERENCE.md: `Authorization: Bearer <token>` on every request.
+3. Make one request inside `main()` and print it. The starter already has `BASE_URL` and `TOKEN`. The header
+   comes from the README and API_REFERENCE.md: `Authorization: Bearer <token>` on every request.
 ```python
-import os
-import requests
-
-BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README
-TOKEN = os.environ["BEST_DEAL_TOKEN"]                                                 # README: export BEST_DEAL_TOKEN=...
-s = requests.Session()
-s.headers["Authorization"] = f"Bearer {TOKEN}"                                        # sent on every request
-
-r = s.get(BASE_URL + "vendor-a/buylist",
-          params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"})
-print(r.status_code, r.json())
+def main():
+    r = requests.get(BASE_URL + "vendor-a/buylist",
+                     params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"},
+                     headers={"Authorization": f"Bearer {TOKEN}"})   # README: on every request
+    print(r.status_code, r.json())                                    # 200 = token works; shows the real shape
 ```
    A previous real response (from your notes) looked like:
    `{"name":"Prospero the Enchanter","set_code":"HSR1","finish":"NF","listings":[{"condition":"NM","offer":2.75,"want":4}, ...]}`.
    There's **one listing per condition**, each with `offer` (per card) and `want` (how many they'll buy).
    **The issue says to ignore `want`**: assume vendors buy any quantity.
 
-**Say:** "The file's empty, so I took the base URL and token variable from the README and put the auth header on a
-session. The ID gives me set and finish. I pass set_code so I price the exact printing, and I'll
+**Say:** "The starter has the base URL and token, and I send the auth header on every request. The ID gives me set and finish. I pass set_code so I price the exact printing, and I'll
 pick the listing that matches my card's condition."
 
 ---
@@ -67,7 +97,7 @@ The "Things to watch out for" list changes the code:
   So there are **three** ways to get no offer: a 404, `null`, or no listing for my condition. All three
   go on the no-offer list.
 - **"Ignore `want`"**: multiply by `qty_owned`, not `min(qty, want)`.
-- **"Pass `set_code`"** and **"same token throughout"**: the session handles the token.
+- **"Pass `set_code`"** and **"same token throughout"**: pass the same `headers=` on every request.
 
 **Say:** "Three outputs: the total, and a list of cards Vendor A won't buy. No offer can be a 404, null,
 or no listing for my condition, so I'll treat all three the same."
@@ -75,8 +105,11 @@ or no listing for my condition, so I'll treat all three the same."
 ### Try first: see a 404 and a `null` before handling them
 Print the status for one good card and one made-up printing:
 ```python
-print(s.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"}).status_code)
-r = s.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "ZZZ9"})
+r = requests.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"},
+                 headers={"Authorization": f"Bearer {TOKEN}"})
+print(r.status_code)
+r = requests.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "ZZZ9"},
+                 headers={"Authorization": f"Bearer {TOKEN}"})
 print(r.status_code, r.text)
 ```
 The issue says to expect `200`, then `404` for the unknown printing. **Check what the 404 body is**: if it has no
@@ -130,40 +163,46 @@ come back as strings, so I'll convert them with int."
 
 ### Write
 ```python
-import csv
+import csv                                     # added for Part 1: read collection.csv
 import os
+
 import requests
 
-BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README; keep the trailing /
-TOKEN = os.environ["BEST_DEAL_TOKEN"]          # README: token comes from this env var
-s = requests.Session()
-s.headers["Authorization"] = f"Bearer {TOKEN}" # issue: same token on every request; the session sends it
+BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # starter (matches the README)
+TOKEN = os.environ["BEST_DEAL_TOKEN"]          # starter used .get(..., ""); [...] fails fast if the token is missing
 
-with open("../collection.csv", newline="") as f:
-    collection = list(csv.DictReader(f))       # rows as dicts keyed by the header (tested above)
 
-total = 0
-no_offer = []                                  # issue task 3: cards Vendor A has no offer for
-for card in collection:
-    set_code, number, finish = card["card_id"].split("_")   # TRG1_01_NF -> the parts the API needs
-    response = s.get(BASE_URL + "vendor-a/buylist",       # no leading / or the exercise path is lost
-                     params={"name": card["name"], "finish": finish,
-                             "set_code": set_code})       # issue: set_code = exact printing; params= encodes spaces
+def main():                                    # starter: your code goes inside main()
+    with open("../collection.csv", newline="") as f:
+        collection = list(csv.DictReader(f))       # rows as dicts keyed by the header (tested above)
 
-    offer = None                                 # None = no offer (stays None for 404 / null / no match)
-    if response.status_code == 200:              # issue: 404 = printing unknown, which is no offer
-        for listing in response.json()["listings"] or []:      # one listing per condition; null = not buying
-            if listing["condition"] == card["condition"]:      # issue task 2: the row's condition
-                offer = listing["offer"]
+    total = 0
+    no_offer = []                                  # issue task 3: cards Vendor A has no offer for
+    for card in collection:
+        set_code, number, finish = card["card_id"].split("_")   # TRG1_01_NF -> the parts the API needs
+        response = requests.get(BASE_URL + "vendor-a/buylist",   # no leading / or the exercise path is lost
+                                params={"name": card["name"], "finish": finish,
+                                        "set_code": set_code},     # issue: set_code = exact printing; params= encodes spaces
+                                headers={"Authorization": f"Bearer {TOKEN}"})   # issue: same token on every request
 
-    if offer is None:
-        no_offer.append(card["card_id"])
-    else:
-        total += offer * int(card["qty_owned"])  # issue: offer × qty_owned, ignore want; CSV gives strings
-    print(card["card_id"], card["condition"], card["qty_owned"], offer)   # one line per card to check by eye
+        offer = None                                 # None = no offer (stays None for 404 / null / no match)
+        if response.status_code == 200:              # issue: 404 = printing unknown, which is no offer
+            for listing in response.json()["listings"] or []:      # one listing per condition; null = not buying
+                if listing["condition"] == card["condition"]:      # issue task 2: the row's condition
+                    offer = listing["offer"]
 
-print(f"Total: {total:.2f}")                     # :.2f hides float noise like 30.000000000004
-print("No offer from Vendor A:", no_offer)       # issue: display these with the total
+        if offer is None:
+            no_offer.append(card["card_id"])
+        else:
+            total += offer * int(card["qty_owned"])  # issue: offer × qty_owned, ignore want; CSV gives strings
+        print(card["card_id"], card["condition"], card["qty_owned"], offer)   # one line per card to check by eye
+
+    print(f"Total: {total:.2f}")                     # :.2f hides float noise like 30.000000000004
+    print("No offer from Vendor A:", no_offer)       # issue: display these with the total
+
+
+if __name__ == "__main__":                     # starter: runs main() when you run the file
+    main()
 ```
 
 ### Why
@@ -214,11 +253,12 @@ Watch out for:
 I keep both offers, then pick the higher one. Ties go to A."
 
 ### Write
-Move Part 1's lookup into a function (same code, with `vendor` as a parameter), then use it twice:
+Move Part 1's lookup into a function **above `main()`** (same code, with `vendor` as a parameter), then call it twice inside `main()`:
 ```python
 def offer_for(vendor, card, set_code, finish):  # same API shape for A and B, so one function
-    response = s.get(BASE_URL + vendor + "/buylist",
-                     params={"name": card["name"], "finish": finish, "set_code": set_code})
+    response = requests.get(BASE_URL + vendor + "/buylist",
+                            params={"name": card["name"], "finish": finish, "set_code": set_code},
+                            headers={"Authorization": f"Bearer {TOKEN}"})
     if response.status_code != 200:             # 404 = printing unknown, so no offer
         return None
     for listing in response.json()["listings"] or []:
@@ -226,29 +266,37 @@ def offer_for(vendor, card, set_code, finish):  # same API shape for A and B, so
             return listing["offer"]
     return None                                 # None = unavailable, which is not the same as 0
 
-total_a = 0
-total_best = 0
-for card in collection:
-    set_code, number, finish = card["card_id"].split("_")
-    offer_a = offer_for("vendor-a", card, set_code, finish)   # look up both first...
-    offer_b = offer_for("vendor-b", card, set_code, finish)   # ...then compare (keep both: issue task 2)
 
-    if offer_b is not None and (offer_a is None or offer_b > offer_a):   # B only if it strictly beats A
-        best_vendor, best_offer = "Vendor B", offer_b
-    elif offer_a is not None:                   # ties land here, so A wins ties (a consistent policy)
-        best_vendor, best_offer = "Vendor A", offer_a
-    else:
-        best_vendor, best_offer = None, None    # neither is buying; keep the row anyway
+def main():
+    with open("../collection.csv", newline="") as f:
+        collection = list(csv.DictReader(f))   # same as Part 1
+    total_a = 0
+    total_best = 0
+    no_offer = []                               # Part 1's list, still shown
+    for card in collection:
+        set_code, number, finish = card["card_id"].split("_")
+        offer_a = offer_for("vendor-a", card, set_code, finish)   # look up both first...
+        offer_b = offer_for("vendor-b", card, set_code, finish)   # ...then compare (keep both: issue task 2)
 
-    qty = int(card["qty_owned"])
-    if offer_a is not None:
-        total_a += offer_a * qty                # Part 1's total, still shown
-    if best_offer is not None:
-        total_best += best_offer * qty          # issue task 3: recompute with the best offer
-    print(card["card_id"], card["condition"], qty, offer_a, offer_b, best_vendor, best_offer)
+        if offer_b is not None and (offer_a is None or offer_b > offer_a):   # B only if it strictly beats A
+            best_vendor, best_offer = "Vendor B", offer_b
+        elif offer_a is not None:                   # ties land here, so A wins ties (a consistent policy)
+            best_vendor, best_offer = "Vendor A", offer_a
+        else:
+            best_vendor, best_offer = None, None    # neither is buying; keep the row anyway
 
-print(f"Total (Vendor A only): {total_a:.2f}")
-print(f"Total (best offer):    {total_best:.2f}")
+        qty = int(card["qty_owned"])
+        if offer_a is None:
+            no_offer.append(card["card_id"])        # Part 1's no-offer list
+        else:
+            total_a += offer_a * qty                # Part 1's total, still shown
+        if best_offer is not None:
+            total_best += best_offer * qty          # issue task 3: recompute with the best offer
+        print(card["card_id"], card["condition"], qty, offer_a, offer_b, best_vendor, best_offer)
+
+    print(f"Total (Vendor A only): {total_a:.2f}")
+    print("No offer from Vendor A:", no_offer)
+    print(f"Total (best offer):    {total_best:.2f}")
 ```
 
 ### Why
@@ -278,7 +326,7 @@ Totals: **Vendor A only 164.44**, **best offer 177.82**. B pays more on most car
 "Explicitly" means not a blank cell: a blank looks like missing data. Pick a marker such as `N/A`, and say it out loud.
 
 ### Write
-Inside the Part 2a loop, save one row per card; after the loop, write them all:
+All of this is still inside `main()`. Save one row per card inside the Part 2a loop, then write them all after the loop:
 ```python
 rows = []                                       # before the loop
 
@@ -328,7 +376,7 @@ If none match, Vendor C doesn't carry it.
 status of every response, then add a retry loop:
 ```python
 while True:
-    response = s.get(BASE_URL + f"cards/{card_id}")
+    response = requests.get(BASE_URL + f"cards/{card_id}", headers={"Authorization": f"Bearer {TOKEN}"})
     if response.status_code == 429:                       # rate limited
         time.sleep(int(response.headers["Retry-After"]))  # wait as long as the server says
     elif response.status_code in (502, 503):              # temporary server error

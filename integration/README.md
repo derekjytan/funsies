@@ -30,7 +30,8 @@ live (what to read, what to try first, what the real output was, the code, and w
 
 In the interview you get the prompt, the docs and the data. **No starter code**: no `BASE_URL`,
 no token variable, no session, no imports. Even if a practice copy here has a starter, the guides
-assume it doesn't. Write the top of the file yourself, and say where each value came from:
+assume it doesn't. **Exception: [best-deal-in-town](best-deal-in-town/SOLUTION.md)** ships a `python/main.py` starter
+(`BASE_URL`, `TOKEN`, `def main()`): run it once, then build inside `main()`. Write the top of the file yourself, and say where each value came from:
 
 ```python
 import os
