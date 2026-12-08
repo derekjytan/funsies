@@ -71,20 +71,35 @@ and `total_count: 23`.
 
 ### Write
 
-```python
-packages = []
-cursor = None
+The whole file. `# NEW` = added in this part:
 
-while True:
-    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})
-    data = response.json()
-    for p in data["packages"]:
-        print(p["id"], p["description"], p["weight_kg"])
-        packages.append(p)
-    cursor = data["next_cursor"]
-    if cursor is None:
-        break
-print(f"{len(packages)} packages fetched, api says {data['total_count']}")
+```python
+import os                                      # read the token from an environment variable
+import time                                    # Part 3: wait Retry-After seconds on a 429
+import requests                                # HTTP calls
+
+BASE_URL = "http://localhost:8000/api/v1/exercises/packetpost"   # API.md, "Base URL"
+TOKEN = os.environ["PACKETPOST_TOKEN"]                            # README: export PACKETPOST_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                    # API.md: every endpoint needs it
+
+response = requests.get(f"{BASE_URL}/packages", headers=HEADERS)   # setup check: one request first
+print(response.status_code)                    # 200 -> token works
+
+
+# NEW: Part 1: list every package (pagination)
+packages = []                                  # NEW: Parts 2 and 3 loop over these again
+cursor = None                                  # NEW: None on the first call: requests drops None params -> page 1
+
+while True:                                    # NEW: we only know there's another page after reading the response
+    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})   # NEW
+    data = response.json()                     # NEW: {"packages", "total_count", "next_cursor"}
+    for p in data["packages"]:   # NEW
+        print(p["id"], p["description"], p["weight_kg"])   # NEW
+        packages.append(p)   # NEW
+    cursor = data["next_cursor"]               # NEW: API.md: null on the last page
+    if cursor is None:                         # NEW: the stop condition
+        break   # NEW
+print(f"{len(packages)} packages fetched, api says {data['total_count']}")   # NEW: "how do you know you got them all?"
 ```
 
 ### Why
@@ -111,15 +126,46 @@ label**, so calling it twice means two labels. Part 3 says not to create more th
 
 ### Write
 
+The whole file. `# NEW` = added in this part:
+
 ```python
-labels = {}
-costs = {}
-for package in packages:
-    response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})
-    data = response.json()
-    print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
-    labels[package['id']] = data['shipping_label_id']
-    costs[package['id']] = data['shipping_cost_cents']
+import os                                      # read the token from an environment variable
+import time                                    # Part 3: wait Retry-After seconds on a 429
+import requests                                # HTTP calls
+
+BASE_URL = "http://localhost:8000/api/v1/exercises/packetpost"   # API.md, "Base URL"
+TOKEN = os.environ["PACKETPOST_TOKEN"]                            # README: export PACKETPOST_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                    # API.md: every endpoint needs it
+
+response = requests.get(f"{BASE_URL}/packages", headers=HEADERS)   # setup check: one request first
+print(response.status_code)                    # 200 -> token works
+
+
+# Part 1: list every package (pagination)
+packages = []                                  # Parts 2 and 3 loop over these again
+cursor = None                                  # None on the first call: requests drops None params -> page 1
+
+while True:                                    # we only know there's another page after reading the response
+    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "total_count", "next_cursor"}
+    for p in data["packages"]:
+        print(p["id"], p["description"], p["weight_kg"])
+        packages.append(p)
+    cursor = data["next_cursor"]               # API.md: null on the last page
+    if cursor is None:                         # the stop condition
+        break
+print(f"{len(packages)} packages fetched, api says {data['total_count']}")   # "how do you know you got them all?"
+
+
+# NEW: Part 2: create one label per package
+labels = {}                                    # NEW: package id -> label id (Part 3 needs it)
+costs = {}                                     # NEW: package id -> cost (Part 4 sums it)
+for package in packages:   # NEW
+    response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})   # NEW: API.md: empty JSON body; each call = a NEW label
+    data = response.json()   # NEW
+    print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")   # NEW
+    labels[package['id']] = data['shipping_label_id']   # NEW
+    costs[package['id']] = data['shipping_cost_cents']   # NEW
 ```
 
 ### Why
@@ -185,29 +231,71 @@ tells me exactly what to do, so each one becomes a branch."
 
 ### Step 3: Final code
 
+The whole file. `# NEW` = added in this part:
+
 ```python
+import os                                      # read the token from an environment variable
+import time                                    # Part 3: wait Retry-After seconds on a 429
+import requests                                # HTTP calls
+
+BASE_URL = "http://localhost:8000/api/v1/exercises/packetpost"   # API.md, "Base URL"
+TOKEN = os.environ["PACKETPOST_TOKEN"]                            # README: export PACKETPOST_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                    # API.md: every endpoint needs it
+
+response = requests.get(f"{BASE_URL}/packages", headers=HEADERS)   # setup check: one request first
+print(response.status_code)                    # 200 -> token works
+
+
+# Part 1: list every package (pagination)
+packages = []                                  # Parts 2 and 3 loop over these again
+cursor = None                                  # None on the first call: requests drops None params -> page 1
+
+while True:                                    # we only know there's another page after reading the response
+    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "total_count", "next_cursor"}
+    for p in data["packages"]:
+        print(p["id"], p["description"], p["weight_kg"])
+        packages.append(p)
+    cursor = data["next_cursor"]               # API.md: null on the last page
+    if cursor is None:                         # the stop condition
+        break
+print(f"{len(packages)} packages fetched, api says {data['total_count']}")   # "how do you know you got them all?"
+
+
+# Part 2: create one label per package
+labels = {}                                    # package id -> label id (Part 3 needs it)
+costs = {}                                     # package id -> cost (Part 4 sums it)
 for package in packages:
-    pid = package['id']
-    body = {'shipping_label_id': labels[package['id']]}
-    while True:
-        response = requests.post(f"{BASE_URL}/packages/{pid}/ship", headers=HEADERS, json=body)
-        data = response.json()
-        if response.status_code == 200:
-            print(f"{pid} {data['tracking_number']}")
-            break
-        if response.status_code == 409:
-            quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
-            body['quote_id'] = quote['quote_id']
-        elif response.status_code == 410:
-            label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
-            labels[pid] = label['shipping_label_id']
-            costs[pid] = label['shipping_cost_cents']
-            body['shipping_label_id'] = labels[pid]
-        elif response.status_code == 429:
-            time.sleep(int(response.headers['Retry-After']))
-        else:
-            print(response.status_code, data['error']['message'])
-            break
+    response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})   # API.md: empty JSON body; each call = a NEW label
+    data = response.json()
+    print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    labels[package['id']] = data['shipping_label_id']
+    costs[package['id']] = data['shipping_cost_cents']
+
+
+# NEW: Part 3: ship, and do what each error message says
+for package in packages:   # NEW
+    pid = package['id']   # NEW
+    body = {'shipping_label_id': labels[pid]}  # NEW: built once; each fix changes it, then we resend
+    while True:                                # NEW: until this package ships (a resend can hit a different error)
+        response = requests.post(f"{BASE_URL}/packages/{pid}/ship", headers=HEADERS, json=body)   # NEW
+        data = response.json()   # NEW
+        if response.status_code == 200:   # NEW
+            print(f"{pid} {data['tracking_number']}")   # NEW
+            break   # NEW
+        if response.status_code == 409:        # NEW: message: get a carrier quote, resend with quote_id
+            quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()   # NEW
+            body['quote_id'] = quote['quote_id']   # NEW
+        elif response.status_code == 410:      # NEW: message: label expired, make a new one, resend with it
+            label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()   # NEW
+            labels[pid] = label['shipping_label_id']   # NEW
+            costs[pid] = label['shipping_cost_cents']   # NEW: Part 4 needs the cost of the label actually used
+            body['shipping_label_id'] = labels[pid]   # NEW
+        elif response.status_code == 429:      # NEW: message: wait Retry-After seconds, resend unchanged
+            time.sleep(int(response.headers['Retry-After']))   # NEW: headers are strings
+        else:                                  # NEW: no rule for this error: show it, don't loop forever
+            print(response.status_code, data['error']['message'])   # NEW
+            break   # NEW
 ```
 
 ### Why each piece
@@ -290,14 +378,81 @@ That's why 410 overwrote `costs[pid]`.
 
 ### Write
 
+The whole file. `# NEW` = added in this part:
+
 ```python
-manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}
-response = requests.post(f"{BASE_URL}/manifests", headers=HEADERS, json=manifest)
-data = response.json()
-if response.status_code == 200:
-    print(data['manifest_id'])
-else:
-    print(response.status_code, data['error']['message'])
+import os                                      # read the token from an environment variable
+import time                                    # Part 3: wait Retry-After seconds on a 429
+import requests                                # HTTP calls
+
+BASE_URL = "http://localhost:8000/api/v1/exercises/packetpost"   # API.md, "Base URL"
+TOKEN = os.environ["PACKETPOST_TOKEN"]                            # README: export PACKETPOST_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                    # API.md: every endpoint needs it
+
+response = requests.get(f"{BASE_URL}/packages", headers=HEADERS)   # setup check: one request first
+print(response.status_code)                    # 200 -> token works
+
+
+# Part 1: list every package (pagination)
+packages = []                                  # Parts 2 and 3 loop over these again
+cursor = None                                  # None on the first call: requests drops None params -> page 1
+
+while True:                                    # we only know there's another page after reading the response
+    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "total_count", "next_cursor"}
+    for p in data["packages"]:
+        print(p["id"], p["description"], p["weight_kg"])
+        packages.append(p)
+    cursor = data["next_cursor"]               # API.md: null on the last page
+    if cursor is None:                         # the stop condition
+        break
+print(f"{len(packages)} packages fetched, api says {data['total_count']}")   # "how do you know you got them all?"
+
+
+# Part 2: create one label per package
+labels = {}                                    # package id -> label id (Part 3 needs it)
+costs = {}                                     # package id -> cost (Part 4 sums it)
+for package in packages:
+    response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})   # API.md: empty JSON body; each call = a NEW label
+    data = response.json()
+    print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    labels[package['id']] = data['shipping_label_id']
+    costs[package['id']] = data['shipping_cost_cents']
+
+
+# Part 3: ship, and do what each error message says
+for package in packages:
+    pid = package['id']
+    body = {'shipping_label_id': labels[pid]}  # built once; each fix changes it, then we resend
+    while True:                                # until this package ships (a resend can hit a different error)
+        response = requests.post(f"{BASE_URL}/packages/{pid}/ship", headers=HEADERS, json=body)
+        data = response.json()
+        if response.status_code == 200:
+            print(f"{pid} {data['tracking_number']}")
+            break
+        if response.status_code == 409:        # message: get a carrier quote, resend with quote_id
+            quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
+            body['quote_id'] = quote['quote_id']
+        elif response.status_code == 410:      # message: label expired, make a new one, resend with it
+            label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
+            labels[pid] = label['shipping_label_id']
+            costs[pid] = label['shipping_cost_cents']   # Part 4 needs the cost of the label actually used
+            body['shipping_label_id'] = labels[pid]
+        elif response.status_code == 429:      # message: wait Retry-After seconds, resend unchanged
+            time.sleep(int(response.headers['Retry-After']))   # headers are strings
+        else:                                  # no rule for this error: show it, don't loop forever
+            print(response.status_code, data['error']['message'])
+            break
+
+
+# NEW: Part 4: manifest
+manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}   # NEW: list(dict) = its keys
+response = requests.post(f"{BASE_URL}/manifests", headers=HEADERS, json=manifest)   # NEW
+data = response.json()   # NEW
+if response.status_code == 200:   # NEW
+    print(data['manifest_id'])   # NEW
+else:                                          # NEW: 422 says why (e.g. a missing package): print it, don't crash
+    print(response.status_code, data['error']['message'])   # NEW
 ```
 
 - `list(labels)` gives the package ids (a dict's keys).
@@ -319,11 +474,85 @@ Part 1's output also shows each package now has `"status": "shipped"`.
 Also, our Part 3 treats **every** 409 as "needs a quote", so a shipped package would loop
 forever asking for quotes. The same status code can mean two things. That's why `error.type` matters.
 
-Smallest fix: skip shipped packages at the top of the Part 2 and Part 3 loops.
+Smallest fix: skip shipped packages at the top of the Part 2 and Part 3 loops. The whole file, `# NEW` = the two skips:
 
 ```python
-if package['status'] == 'shipped':
-    continue
+import os                                      # read the token from an environment variable
+import time                                    # Part 3: wait Retry-After seconds on a 429
+import requests                                # HTTP calls
+
+BASE_URL = "http://localhost:8000/api/v1/exercises/packetpost"   # API.md, "Base URL"
+TOKEN = os.environ["PACKETPOST_TOKEN"]                            # README: export PACKETPOST_TOKEN=...
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}                    # API.md: every endpoint needs it
+
+response = requests.get(f"{BASE_URL}/packages", headers=HEADERS)   # setup check: one request first
+print(response.status_code)                    # 200 -> token works
+
+
+# Part 1: list every package (pagination)
+packages = []                                  # Parts 2 and 3 loop over these again
+cursor = None                                  # None on the first call: requests drops None params -> page 1
+
+while True:                                    # we only know there's another page after reading the response
+    response = requests.get(f"{BASE_URL}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "total_count", "next_cursor"}
+    for p in data["packages"]:
+        print(p["id"], p["description"], p["weight_kg"])
+        packages.append(p)
+    cursor = data["next_cursor"]               # API.md: null on the last page
+    if cursor is None:                         # the stop condition
+        break
+print(f"{len(packages)} packages fetched, api says {data['total_count']}")   # "how do you know you got them all?"
+
+
+# Part 2: create one label per package
+labels = {}                                    # package id -> label id (Part 3 needs it)
+costs = {}                                     # package id -> cost (Part 4 sums it)
+for package in packages:
+    if package['status'] == 'shipped':         # NEW: already shipped on an earlier run -> no new label
+        continue                               # NEW
+    response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})   # API.md: empty JSON body; each call = a NEW label
+    data = response.json()
+    print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    labels[package['id']] = data['shipping_label_id']
+    costs[package['id']] = data['shipping_cost_cents']
+
+
+# Part 3: ship, and do what each error message says
+for package in packages:
+    if package['status'] == 'shipped':         # NEW: 409 here would mean "already shipped", not "needs a quote"
+        continue                               # NEW
+    pid = package['id']
+    body = {'shipping_label_id': labels[pid]}  # built once; each fix changes it, then we resend
+    while True:                                # until this package ships (a resend can hit a different error)
+        response = requests.post(f"{BASE_URL}/packages/{pid}/ship", headers=HEADERS, json=body)
+        data = response.json()
+        if response.status_code == 200:
+            print(f"{pid} {data['tracking_number']}")
+            break
+        if response.status_code == 409:        # message: get a carrier quote, resend with quote_id
+            quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
+            body['quote_id'] = quote['quote_id']
+        elif response.status_code == 410:      # message: label expired, make a new one, resend with it
+            label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
+            labels[pid] = label['shipping_label_id']
+            costs[pid] = label['shipping_cost_cents']   # Part 4 needs the cost of the label actually used
+            body['shipping_label_id'] = labels[pid]
+        elif response.status_code == 429:      # message: wait Retry-After seconds, resend unchanged
+            time.sleep(int(response.headers['Retry-After']))   # headers are strings
+        else:                                  # no rule for this error: show it, don't loop forever
+            print(response.status_code, data['error']['message'])
+            break
+
+
+# Part 4: manifest
+manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}   # list(dict) = its keys
+response = requests.post(f"{BASE_URL}/manifests", headers=HEADERS, json=manifest)
+data = response.json()
+if response.status_code == 200:
+    print(data['manifest_id'])
+else:                                          # 422 says why (e.g. a missing package): print it, don't crash
+    print(response.status_code, data['error']['message'])
 ```
 
 Second run, verified: `0 labels created`, no crash, and the manifest prints the API's 422

@@ -24,15 +24,15 @@ is [clearing_api_description.md](clearing_api_description.md). The final code is
 field is **`amt`**, not `amount`. You only learn that by opening the file.
 
 ```python
-import json
+import json                                    # the fixtures are JSON
 
-with open("../../part1/payment_intent_fixture_01.json") as f:
-    data = json.load(f)
+with open("../../part1/payment_intent_fixture_01.json") as f:   # run from scaffolding/python
+    data = json.load(f)                        # a list of {"merchant", "amt", "currency"}
 
-total = 0
-for payment in data:
-    total += payment["amt"]
-print(total)        # 195796
+total = 0                                      # running sum, in cents
+for payment in data:                           # one payment intent per entry
+    total += payment["amt"]                    # the field is "amt", not "amount" (seen by opening the file)
+print(total)                                   # 195796
 ```
 
 ---
@@ -92,15 +92,26 @@ Check against the example file: its timestamp `1699314317603` is also 13 digits,
 take the int. Then `:020d` pads it with zeros to 20 digits, and my output matches the example line's shape."
 
 ### Write
+The whole file. `# NEW` = added in this part:
 ```python
-import time   # add to the imports at the top
+import json                                    # the fixtures are JSON
+import time                                    # NEW: the timestamp column needs "now"
 
-timestamp = int(time.time() * 1000)
-rows = []
-for arn, payment in enumerate(data):
-    rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")
-clearing_file = "\n".join(rows)
-print(clearing_file)
+with open("../../part1/payment_intent_fixture_01.json") as f:   # run from scaffolding/python
+    data = json.load(f)                        # a list of {"merchant", "amt", "currency"}
+
+total = 0                                      # running sum, in cents
+for payment in data:                           # one payment intent per entry
+    total += payment["amt"]                    # the field is "amt", not "amount" (seen by opening the file)
+print(total)                                   # 195796
+
+# NEW: Part 2(a), print the clearing file
+timestamp = int(time.time() * 1000)            # NEW: time.time() is SECONDS as a float; doc wants ms as an int
+rows = []                                      # NEW: one fixed-width line per payment
+for arn, payment in enumerate(data):           # NEW: enumerate gives 0, 1, 2... as unique ARNs
+    rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")   # NEW: zero-pad to 22/20/10; merchant has no column
+clearing_file = "\n".join(rows)                # NEW: one row per line
+print(clearing_file)                           # NEW: paste into the web UI to check
 ```
 **Why:**
 - `time.time()` is **seconds** (a float), so `* 1000` and `int()` give milliseconds as the doc asks.
@@ -135,22 +146,45 @@ The doc says the key comes back as **plain text**, so use `.text`, not `.json()`
 send it as a bearer token, so let me create one and look at it."
 
 ### Write
+The whole file. `# NEW` = added in this part:
 ```python
-api_key = requests.post(f"{BASE}/create_api_key").text
-headers = {"Authorization": f"Bearer {api_key}"}
+import json                                    # the fixtures are JSON
+import time                                    # the timestamp column needs "now"
+import requests                                # NEW: submit to the API instead of the web UI
 
-arn = 0  # shared across files so every ARN in this session is unique
-for i in range(1, 11):
-    with open(f"../../part1/payment_intent_fixture_{i:02d}.json") as f:
+with open("../../part1/payment_intent_fixture_01.json") as f:   # run from scaffolding/python
+    data = json.load(f)                        # a list of {"merchant", "amt", "currency"}
+
+total = 0                                      # running sum, in cents
+for payment in data:                           # one payment intent per entry
+    total += payment["amt"]                    # the field is "amt", not "amount" (seen by opening the file)
+print(total)                                   # 195796
+
+# Part 2(a): print the clearing file
+timestamp = int(time.time() * 1000)            # time.time() is SECONDS as a float; doc wants ms as an int
+rows = []                                      # one fixed-width line per payment
+for arn, payment in enumerate(data):           # enumerate gives 0, 1, 2... as unique ARNs
+    rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")   # zero-pad to 22/20/10
+clearing_file = "\n".join(rows)                # one row per line
+print(clearing_file)                           # paste into the web UI to check
+
+# NEW: Part 2(b), submit all 10 files from code
+BASE = "https://reconciliation-uw5gplbdim.stripesandbox.com"   # NEW: Part 2 issue: "It can be accessed at ..."
+api_key = requests.post(f"{BASE}/create_api_key").text          # NEW: doc: the key comes back as plain text
+headers = {"Authorization": f"Bearer {api_key}"}                # NEW: doc: bearer token on every call
+
+arn = 0                                        # NEW: outside the file loop: one session = ARNs unique across files
+for i in range(1, 11):                         # NEW: fixture files 01..10
+    with open(f"../../part1/payment_intent_fixture_{i:02d}.json") as f:   # NEW: {i:02d} -> 01, 02, ...
         data = json.load(f)
-    timestamp = int(time.time() * 1000)
+    timestamp = int(time.time() * 1000)        # NEW: same as 2(a)
     rows = []
     for payment in data:
-        rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")
-        arn += 1
+        rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")   # NEW: same row as 2(a)
+        arn += 1                               # NEW: next payment gets the next ARN
     response = requests.post(f"{BASE}/submit_clearing_file", headers=headers,
-                             data={"clearing_file_contents": "\n".join(rows)})
-    print(f"file {i:02d}: {response.status_code} {response.text}")
+                             data={"clearing_file_contents": "\n".join(rows)})   # NEW: doc says form-encoded, so data= (not json=)
+    print(f"file {i:02d}: {response.status_code} {response.text}")              # NEW: expect 200 success
 ```
 Output: `file 01: 200 success` … `file 10: 200 success`.
 
@@ -188,47 +222,79 @@ confirms the "consecutive files" hint, so the matching is a **walk**: subtract f
 until the transaction amount is used up.
 
 ### Write
+The whole file. `# NEW` = added in this part. The 2(b) loop is extended, not copied, and the bank
+transactions are fetched **once, after** all files (not inside the loop):
 ```python
-submitted = []  # per file, in order: {"arns": [...], "amount": total}
-arn = 0
-for i in range(1, 11):
-    with open(f"../../part1/payment_intent_fixture_{i:02d}.json") as f:
-        payments = json.load(f)
-    timestamp = int(time.time() * 1000)
-    rows, arns, total = [], [], 0
-    for payment in payments:
-        rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")
-        arns.append(arn)
-        total += payment["amt"]
-        arn += 1
-    requests.post(f"{BASE}/submit_clearing_file", headers=headers,
-                  data={"clearing_file_contents": "\n".join(rows)})
-    submitted.append({"arns": arns, "amount": total})
-    transactions = requests.get(f"{BASE}/get_bank_account_transactions", headers=headers).text.split()
+import json                                    # the fixtures are JSON
+import time                                    # the timestamp column needs "now"
+import requests                                # submit to the API instead of the web UI
 
-settled = {}  # arn -> transaction id
-file_index = 0
-for transaction in transactions:
-    transaction_id, _, amount, _ = transaction.split(",")
-    remaining = int(amount)
-    while remaining > 0:
+with open("../../part1/payment_intent_fixture_01.json") as f:   # run from scaffolding/python
+    data = json.load(f)                        # a list of {"merchant", "amt", "currency"}
+
+total = 0                                      # running sum, in cents
+for payment in data:                           # one payment intent per entry
+    total += payment["amt"]                    # the field is "amt", not "amount" (seen by opening the file)
+print(total)                                   # 195796
+
+# Part 2(a): print the clearing file
+timestamp = int(time.time() * 1000)            # time.time() is SECONDS as a float; doc wants ms as an int
+rows = []                                      # one fixed-width line per payment
+for arn, payment in enumerate(data):           # enumerate gives 0, 1, 2... as unique ARNs
+    rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")   # zero-pad to 22/20/10
+clearing_file = "\n".join(rows)                # one row per line
+print(clearing_file)                           # paste into the web UI to check
+
+# Part 2(b) + 3: submit all 10 files, remembering each file's ARNs and total
+BASE = "https://reconciliation-uw5gplbdim.stripesandbox.com"   # Part 2 issue: "It can be accessed at ..."
+api_key = requests.post(f"{BASE}/create_api_key").text          # new key each run = fresh session (hint)
+headers = {"Authorization": f"Bearer {api_key}"}                # bearer token on every call
+
+submitted = []                                 # NEW: per file, in order: {"arns": [...], "amount": total}
+arn = 0                                        # outside the file loop: ARNs unique across files
+for i in range(1, 11):                         # fixture files 01..10
+    with open(f"../../part1/payment_intent_fixture_{i:02d}.json") as f:
+        data = json.load(f)
+    timestamp = int(time.time() * 1000)
+    rows = []
+    arns = []                                  # NEW: this file's ARNs (the bank settles whole files)
+    file_total = 0                             # NEW: this file's total, to match against transaction amounts
+    for payment in data:
+        rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")
+        arns.append(arn)                       # NEW
+        file_total += payment["amt"]           # NEW
+        arn += 1
+    response = requests.post(f"{BASE}/submit_clearing_file", headers=headers,
+                             data={"clearing_file_contents": "\n".join(rows)})   # form-encoded, so data=
+    submitted.append({"arns": arns, "amount": file_total})                       # NEW: remember the file
+    print(f"file {i:02d}: {response.status_code} {response.text}")
+
+# NEW: Part 3, match bank transactions to files
+transactions = requests.get(f"{BASE}/get_bank_account_transactions", headers=headers).text.split()   # NEW: once, after all files; plain-text lines
+
+settled = {}                                   # NEW: arn -> bank transaction id
+file_index = 0                                 # NEW: only moves forward: files settle in order
+for transaction in transactions:               # NEW: each line: id,timestamp,amount,currency
+    transaction_id, _, amount, _ = transaction.split(",")   # NEW
+    remaining = int(amount)                    # NEW: "0002071078" -> 2071078
+    while remaining > 0:                       # NEW: take whole consecutive files until the amount is used up
         file = submitted[file_index]
-        for arn in file["arns"]:
-            settled[arn] = transaction_id
+        for file_arn in file["arns"]:
+            settled[file_arn] = transaction_id # NEW: every ARN in this file settled in this transaction
         remaining -= file["amount"]
         file_index += 1
 
-report = []
+report = []                                    # NEW: one row per ARN
 for file in submitted:
-    for arn in file["arns"]:
-        if arn in settled:
-            report.append(f"{arn:022d},SETTLED,{settled[arn]}")
+    for file_arn in file["arns"]:
+        if file_arn in settled:
+            report.append(f"{file_arn:022d},SETTLED,{settled[file_arn]}")   # NEW
         else:
-            report.append(f"{arn:022d},PENDING,00000000")
+            report.append(f"{file_arn:022d},PENDING,00000000")              # NEW: doc: not yet settled = all zeroes (8 bytes)
 
 response = requests.post(f"{BASE}/validate_reconciliation_report", headers=headers,
-                         data={"reconciliation_report_contents": "\n".join(report)})
-print(response.status_code, response.text)    # 200 848 rows are correct
+                         data={"reconciliation_report_contents": "\n".join(report)})   # NEW: the server checks every row
+print(response.status_code, response.text)    # NEW: 200 848 rows are correct
 ```
 
 ### Why
@@ -273,27 +339,91 @@ One more thing from the output: ARN 0 is disputed under `CF333BC5`, but the vali
 `0000000000000000000000,DISPUTE,E5F940E2`. The report needs the transaction that **originally
 settled** the payment (the issue says late disputes are taken from the *next* settlement).
 
-### Write (changes from Part 3 only)
+### Write
+The whole file. `# NEW` = added in this part, `# CHANGED` = edited from Part 3:
 ```python
-# submit with disputes on
-data={"clearing_file_contents": "\n".join(rows), "allow_disputes": "true"}
+import json                                    # the fixtures are JSON
+import time                                    # the timestamp column needs "now"
+import requests                                # submit to the API instead of the web UI
 
-disputes = requests.get(f"{BASE}/get_disputes", headers=headers).text.split()
-deducted = {}     # transaction id -> total disputed amount taken out of it
-disputed = set()  # ARNs that were disputed
+with open("../../part1/payment_intent_fixture_01.json") as f:   # run from scaffolding/python
+    data = json.load(f)                        # a list of {"merchant", "amt", "currency"}
+
+total = 0                                      # running sum, in cents
+for payment in data:                           # one payment intent per entry
+    total += payment["amt"]                    # the field is "amt", not "amount" (seen by opening the file)
+print(total)                                   # 195796
+
+# Part 2(a): print the clearing file
+timestamp = int(time.time() * 1000)            # time.time() is SECONDS as a float; doc wants ms as an int
+rows = []                                      # one fixed-width line per payment
+for arn, payment in enumerate(data):           # enumerate gives 0, 1, 2... as unique ARNs
+    rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")   # zero-pad to 22/20/10
+clearing_file = "\n".join(rows)                # one row per line
+print(clearing_file)                           # paste into the web UI to check
+
+# Part 2(b) + 3: submit all 10 files, remembering each file's ARNs and total
+BASE = "https://reconciliation-uw5gplbdim.stripesandbox.com"   # Part 2 issue: "It can be accessed at ..."
+api_key = requests.post(f"{BASE}/create_api_key").text          # new key each run = fresh session (hint)
+headers = {"Authorization": f"Bearer {api_key}"}                # bearer token on every call
+
+submitted = []                                 # per file, in order: {"arns": [...], "amount": total}
+arn = 0                                        # outside the file loop: ARNs unique across files
+for i in range(1, 11):                         # fixture files 01..10
+    with open(f"../../part1/payment_intent_fixture_{i:02d}.json") as f:
+        data = json.load(f)
+    timestamp = int(time.time() * 1000)
+    rows = []
+    arns = []                                  # this file's ARNs (the bank settles whole files)
+    file_total = 0                             # this file's total, to match against transaction amounts
+    for payment in data:
+        rows.append(f"{arn:022d},{timestamp:020d},{payment['amt']:010d},{payment['currency']}")
+        arns.append(arn)
+        file_total += payment["amt"]
+        arn += 1
+    response = requests.post(f"{BASE}/submit_clearing_file", headers=headers,
+                             data={"clearing_file_contents": "\n".join(rows),
+                                   "allow_disputes": "true"})   # CHANGED: Part 4 issue: turn disputes on
+    submitted.append({"arns": arns, "amount": file_total})                       # remember the file
+    print(f"file {i:02d}: {response.status_code} {response.text}")
+
+# Part 3: match bank transactions to files
+transactions = requests.get(f"{BASE}/get_bank_account_transactions", headers=headers).text.split()   # once, after all files
+
+# NEW: Part 4, disputes
+disputes = requests.get(f"{BASE}/get_disputes", headers=headers).text.split()   # NEW: lines: txn id,ARN,amount,currency
+deducted = {}                                  # NEW: transaction id -> total disputed amount taken out of it
+disputed = set()                               # NEW: ARNs that were disputed
 for dispute in disputes:
-    transaction_id, dispute_arn, amount, _ = dispute.split(",")
-    deducted[transaction_id] = deducted.get(transaction_id, 0) + int(amount)
-    disputed.add(int(dispute_arn))
+    transaction_id, dispute_arn, amount, _ = dispute.split(",")                 # NEW
+    deducted[transaction_id] = deducted.get(transaction_id, 0) + int(amount)    # NEW: sum per transaction
+    disputed.add(int(dispute_arn))             # NEW: zero-padded text -> int, like our ARNs
 
-# in the walk: add the disputes back before matching
-remaining = int(amount) + deducted.get(transaction_id, 0)
+settled = {}                                   # arn -> bank transaction id
+file_index = 0                                 # only moves forward: files settle in order
+for transaction in transactions:               # each line: id,timestamp,amount,currency
+    transaction_id, _, amount, _ = transaction.split(",")
+    remaining = int(amount) + deducted.get(transaction_id, 0)   # CHANGED: add disputes back, so amount = file totals again
+    while remaining > 0:                       # take whole consecutive files until the amount is used up
+        file = submitted[file_index]
+        for file_arn in file["arns"]:
+            settled[file_arn] = transaction_id # every ARN in this file settled in this transaction
+        remaining -= file["amount"]
+        file_index += 1
 
-# in the report: DISPUTE first, with the ORIGINAL settling transaction
-if arn in disputed:
-    report.append(f"{arn:022d},DISPUTE,{settled.get(arn, '00000000')}")
-elif arn in settled:
-    ...
+report = []                                    # one row per ARN
+for file in submitted:
+    for file_arn in file["arns"]:
+        if file_arn in disputed:               # NEW: DISPUTE comes first
+            report.append(f"{file_arn:022d},DISPUTE,{settled.get(file_arn, '00000000')}")   # NEW: the ORIGINAL settling transaction
+        elif file_arn in settled:              # CHANGED: was "if"
+            report.append(f"{file_arn:022d},SETTLED,{settled[file_arn]}")
+        else:
+            report.append(f"{file_arn:022d},PENDING,00000000")              # doc: not yet settled = all zeroes (8 bytes)
+
+response = requests.post(f"{BASE}/validate_reconciliation_report", headers=headers,
+                         data={"reconciliation_report_contents": "\n".join(report)})   # the server checks every row
+print("part 4:", response.status_code, response.text)   # CHANGED: label; expect 200 848 rows are correct
 ```
 Output: `part 4: 200 848 rows are correct`.
 

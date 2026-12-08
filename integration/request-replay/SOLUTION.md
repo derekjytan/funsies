@@ -30,19 +30,20 @@ has its host, auth header and form body, so I can send it as-is."
 ### Write
 
 ```python
-import json
-import requests
+import json                                    # the log is a JSON file
+import requests                                # send HTTP requests
 
-with open('requestlog-charges.json') as f:
-    data = json.load(f)
+with open('requestlog-charges.json') as f:     # path relative to the project root (where the debugger runs)
+    data = json.load(f)                        # a list of {request, response} entries
 
-for i, d in enumerate(data):
-    request = d['request']
-    response_code = d['response']['code']
-    url = f"https://{request['headers']['Host']}{request['url']}"
+for i, d in enumerate(data):                   # i = entry number, to say which one failed
+    request = d['request']                     # method, url (a path), headers, body
+    response_code = d['response']['code']      # the status we got back originally
+    url = f"https://{request['headers']['Host']}{request['url']}"   # the log stores only the path; host is in the headers
 
-    response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body'))
-    if response.status_code == response_code:
+    response = requests.request(request['method'], url, headers=request['headers'],   # one call for any method
+                                data=request.get('body'))                             # body is already form-encoded, so send it raw
+    if response.status_code == response_code:  # compare only the status: IDs and timestamps vary
         print(f"Request {i}: Expected {response.status_code}")
     else:
         print(f"Request {i}: Unexpected {response.status_code}, expected {response_code}")
@@ -233,36 +234,44 @@ This works because the log is in order: an ID is always created before it's used
 
 ### Write
 
-```python
-def get_id(body):
-    # the "id" field of a JSON response body
-    return json.loads(body).get('id')
+The whole file. `# NEW` = added in this part, `# CHANGED` = edited from Part 1:
 
-def swap_ids(text, id_map):
-    # replace each file id with our id
-    for file_id, our_id in id_map.items():
-        text = text.replace(file_id, our_id)
+```python
+import json                                    # the log is a JSON file
+import requests                                # send HTTP requests
+
+
+def get_id(body):                              # NEW: the "id" field of a JSON response body
+    return json.loads(body).get('id')          # NEW: .get -> None if there's no id, instead of crashing
+
+
+def swap_ids(text, id_map):                    # NEW: replace each file id with our id
+    for file_id, our_id in id_map.items():     # NEW: every id we've mapped so far
+        text = text.replace(file_id, our_id)   # NEW: ids are plain substrings in the URL and body
     return text
 
-id_map = {}
 
-for i, d in enumerate(data):
-    request = d['request']
-    response_code = d['response']['code']
+with open('requestlog-customer-charges.json') as f:   # CHANGED: the file the interviewer asked for
+    data = json.load(f)                        # a list of {request, response} entries
 
-    # before the request: use our ids
-    url = f"https://{request['headers']['Host']}{swap_ids(request['url'], id_map)}"
-    body = swap_ids(request.get('body'), id_map)
+id_map = {}                                    # NEW: file id -> our id, filled as we go
 
-    response = requests.request(request['method'], url, headers=request['headers'], data=body)
+for i, d in enumerate(data):                   # i = entry number, to say which one failed
+    request = d['request']                     # method, url (a path), headers, body
+    response_code = d['response']['code']      # the status we got back originally
 
-    # after the request: remember file id -> our id
-    file_id = get_id(d['response']['body'])
-    our_id = get_id(response.text)
-    if file_id and our_id:
-        id_map[file_id] = our_id
+    url = f"https://{request['headers']['Host']}{swap_ids(request['url'], id_map)}"   # CHANGED: swap ids in the URL path
+    body = swap_ids(request.get('body'), id_map)   # NEW: swap ids in the body too
 
-    if response.status_code == response_code:
+    response = requests.request(request['method'], url, headers=request['headers'],
+                                data=body)     # CHANGED: was data=request.get('body'); send the SWAPPED body
+
+    file_id = get_id(d['response']['body'])    # NEW: the id the log got back
+    our_id = get_id(response.text)             # NEW: the id we actually got
+    if file_id and our_id:                     # NEW: only map when both exist (error bodies have no id)
+        id_map[file_id] = our_id               # NEW: later requests that use file_id now get our_id
+
+    if response.status_code == response_code:  # compare only the status: IDs and timestamps vary
         print(f"Request {i}: Expected {response.status_code}")
     else:
         print(f"Request {i}: Unexpected {response.status_code}, expected {response_code}")

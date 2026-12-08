@@ -66,6 +66,9 @@ Add other imports (`json`, `csv`, `time`, …) when a part first needs them.
    handling unless the part asks for it. Write **only what this part needs**, not later parts.
 4. **Run it and check the output** against the expected result in the prompt.
 5. **Next part.** Extend the same code. Don't rewrite it.
+   Every guide shows the **whole file** for each part: `# NEW` marks lines added in that part, `# CHANGED` marks
+   lines edited from the last part. Ask the agent for the full file in the same format, so you never have to work out
+   where a snippet goes.
 
 ## ⚠️ Debugging is part of the integration round: request-replay
 

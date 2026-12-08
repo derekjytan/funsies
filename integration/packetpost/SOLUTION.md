@@ -42,20 +42,28 @@ one real response before writing the loop, so I'm coding against the actual shap
 
 ## Part 1: Fetch all packages (pagination)
 
+The whole file. `# NEW` = added in this part:
 ```python
-packages = []
-cursor = None
-print("Package Description Weight")
-while True:
-    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})
-    data = response.json()
-    for package in data["packages"]:
-        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")
-        packages.append(package)
-    cursor = data["next_cursor"]
-    if cursor is None:
-        break
-print(f"{len(packages)} packages fetched")
+import requests                                # HTTP calls
+
+BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"   # README: "Local API base URL"
+HEADERS = {"Authorization": "Bearer practice-token"}          # README: "Use header ..."
+
+
+# NEW: Part 1: fetch all packages (pagination)
+packages = []                                  # NEW: Parts 2 and 3 need these
+cursor = None                                  # NEW: requests leaves out None params -> first call has no cursor
+print("Package Description Weight")   # NEW
+while True:   # NEW
+    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})   # NEW
+    data = response.json()                     # NEW: {"packages", "next_cursor", "total_count"}
+    for package in data["packages"]:   # NEW
+        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")   # NEW
+        packages.append(package)   # NEW
+    cursor = data["next_cursor"]               # NEW: null on the last page
+    if cursor is None:                         # NEW: check AFTER processing: the last page has data too
+        break   # NEW
+print(f"{len(packages)} packages fetched")     # NEW: should match total_count
 ```
 
 **Why:**
@@ -69,14 +77,38 @@ print(f"{len(packages)} packages fetched")
 
 ## Part 2: Create labels
 
+The whole file. `# NEW` = added in this part:
 ```python
-labels = {}
-for package in packages:
-    response = requests.post(f"{BASE}/packages/{package['id']}/label", headers=HEADERS, json={})
-    label = response.json()
-    print(f"{label['shipping_label_id']} {label['carrier']} {label['shipping_cost_cents']}")
-    labels[package["id"]] = label["shipping_label_id"]
-print(f"{len(labels)} labels created")
+import requests                                # HTTP calls
+
+BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"   # README: "Local API base URL"
+HEADERS = {"Authorization": "Bearer practice-token"}          # README: "Use header ..."
+
+
+# Part 1: fetch all packages (pagination)
+packages = []                                  # Parts 2 and 3 need these
+cursor = None                                  # requests leaves out None params -> first call has no cursor
+print("Package Description Weight")
+while True:
+    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "next_cursor", "total_count"}
+    for package in data["packages"]:
+        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")
+        packages.append(package)
+    cursor = data["next_cursor"]               # null on the last page
+    if cursor is None:                         # check AFTER processing: the last page has data too
+        break
+print(f"{len(packages)} packages fetched")     # should match total_count
+
+
+# NEW: Part 2: create labels
+labels = {}                                    # NEW: package id -> label id ("preserve the relationship")
+for package in packages:   # NEW
+    response = requests.post(f"{BASE}/packages/{package['id']}/label", headers=HEADERS, json={})   # NEW: the prompt: empty JSON object
+    label = response.json()   # NEW
+    print(f"{label['shipping_label_id']} {label['carrier']} {label['shipping_cost_cents']}")   # NEW
+    labels[package["id"]] = label["shipping_label_id"]   # NEW
+print(f"{len(labels)} labels created")   # NEW
 ```
 
 **Why:**
@@ -90,15 +122,49 @@ print(f"{len(labels)} labels created")
 ## Part 3: Batch ship, and handle errors
 
 ### Write
+The whole file. `# NEW` = added in this part:
 ```python
-batch = []
-for package_id, label_id in labels.items():
-    batch.append({"id": package_id, "shipping_label_id": label_id})
+import requests                                # HTTP calls
 
-response = requests.post(f"{BASE}/batch/ship", headers=HEADERS, json={"packages": batch})
-print(response.status_code)
-if response.status_code != 200:
-    print(f"Error: {response.json()['message']}")
+BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"   # README: "Local API base URL"
+HEADERS = {"Authorization": "Bearer practice-token"}          # README: "Use header ..."
+
+
+# Part 1: fetch all packages (pagination)
+packages = []                                  # Parts 2 and 3 need these
+cursor = None                                  # requests leaves out None params -> first call has no cursor
+print("Package Description Weight")
+while True:
+    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "next_cursor", "total_count"}
+    for package in data["packages"]:
+        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")
+        packages.append(package)
+    cursor = data["next_cursor"]               # null on the last page
+    if cursor is None:                         # check AFTER processing: the last page has data too
+        break
+print(f"{len(packages)} packages fetched")     # should match total_count
+
+
+# Part 2: create labels
+labels = {}                                    # package id -> label id ("preserve the relationship")
+for package in packages:
+    response = requests.post(f"{BASE}/packages/{package['id']}/label", headers=HEADERS, json={})   # the prompt: empty JSON object
+    label = response.json()
+    print(f"{label['shipping_label_id']} {label['carrier']} {label['shipping_cost_cents']}")
+    labels[package["id"]] = label["shipping_label_id"]
+print(f"{len(labels)} labels created")
+
+
+# NEW: Part 3: batch ship, and handle errors
+batch = []                                     # NEW: body shape from API.md: {"packages": [{"id", "shipping_label_id"}]}
+for package_id, label_id in labels.items():   # NEW
+    batch.append({"id": package_id, "shipping_label_id": label_id})   # NEW
+
+response = requests.post(f"{BASE}/batch/ship", headers=HEADERS, json={"packages": batch})   # NEW
+print(response.status_code)                    # NEW: 200 on success
+if response.status_code != 200:                # NEW: "don't silently treat failure as success"
+    print(f"Error: {response.json()['message']}")   # NEW: errors are {"message": ...} (seen by sending bad input)
 ```
 
 **Why:**
@@ -153,19 +219,71 @@ Try the recovery GET by hand: `200 {"confirmation_token": "confirm_002"}`.
 **don't hardcode** pkg_002/pkg_006 or the field name. Read them from the error.
 
 ### Step 2: Add the 409 branch
+The whole file. `# NEW` = added in this part:
 ```python
-    if response.status_code == 409:
-        error = response.json()
-        print(f"Error: {error['message']}")
-        token_response = requests.get(f"{BASE}{error['recovery_path']}", headers=HEADERS)
-        field = error["required_field"]
-        body[field] = token_response.json()[field]
-        response = requests.post(f"{BASE}/shipments", headers=HEADERS, json=body)
+import requests                                # HTTP calls
 
-    if response.status_code == 201:
-        print(f"Shipment created: {response.json()['shipment_id']}")
-    else:
-        print(f"Error: {response.json()['message']}")
+BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"   # README: "Local API base URL"
+HEADERS = {"Authorization": "Bearer practice-token"}          # README: "Use header ..."
+
+
+# Part 1: fetch all packages (pagination)
+packages = []                                  # Parts 2 and 3 need these
+cursor = None                                  # requests leaves out None params -> first call has no cursor
+print("Package Description Weight")
+while True:
+    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})
+    data = response.json()                     # {"packages", "next_cursor", "total_count"}
+    for package in data["packages"]:
+        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")
+        packages.append(package)
+    cursor = data["next_cursor"]               # null on the last page
+    if cursor is None:                         # check AFTER processing: the last page has data too
+        break
+print(f"{len(packages)} packages fetched")     # should match total_count
+
+
+# Part 2: create labels
+labels = {}                                    # package id -> label id ("preserve the relationship")
+for package in packages:
+    response = requests.post(f"{BASE}/packages/{package['id']}/label", headers=HEADERS, json={})   # the prompt: empty JSON object
+    label = response.json()
+    print(f"{label['shipping_label_id']} {label['carrier']} {label['shipping_cost_cents']}")
+    labels[package["id"]] = label["shipping_label_id"]
+print(f"{len(labels)} labels created")
+
+
+# Part 3: batch ship, and handle errors
+batch = []                                     # body shape from API.md: {"packages": [{"id", "shipping_label_id"}]}
+for package_id, label_id in labels.items():
+    batch.append({"id": package_id, "shipping_label_id": label_id})
+
+response = requests.post(f"{BASE}/batch/ship", headers=HEADERS, json={"packages": batch})
+print(response.status_code)                    # 200 on success
+if response.status_code != 200:                # "don't silently treat failure as success"
+    print(f"Error: {response.json()['message']}")   # errors are {"message": ...} (seen by sending bad input)
+
+
+# NEW: Bonus: shipping info + 409 retry (fresh server)
+for package in packages:   # NEW
+    response = requests.get(f"{BASE}/packages/{package['id']}/shipping", headers=HEADERS)   # NEW
+    shipping = response.json()   # NEW
+    print(f"{shipping['shipping_id']} {shipping['carrier']} {shipping['shipping_cost_cents']}")   # NEW
+
+    body = {"package_id": package["id"], "shipping_id": shipping["shipping_id"]}   # NEW
+    response = requests.post(f"{BASE}/shipments", headers=HEADERS, json=body)   # NEW
+    if response.status_code == 409:            # NEW: the error tells us how to recover
+        error = response.json()   # NEW
+        print(f"Error: {error['message']}")   # NEW
+        token_response = requests.get(f"{BASE}{error['recovery_path']}", headers=HEADERS)   # NEW: "relative to API base"
+        field = error["required_field"]        # NEW: don't hardcode the field name: read it from the error
+        body[field] = token_response.json()[field]   # NEW: "add it to your original JSON"
+        response = requests.post(f"{BASE}/shipments", headers=HEADERS, json=body)   # NEW: retry once
+
+    if response.status_code == 201:            # NEW: after the 409 branch, so the retry falls through here
+        print(f"Shipment created: {response.json()['shipment_id']}")   # NEW
+    else:   # NEW
+        print(f"Error: {response.json()['message']}")   # NEW
 ```
 
 **Why:**
