@@ -269,22 +269,36 @@ class NodeVisitor(object):
         exists for this node.  In that case the generic visit function is
         used instead.
         """
+        # visit writes text if it finds
+        # the method below defined 
+        # which is visit_arg
         method = 'visit_' + node.__class__.__name__
         return getattr(self, method, None)
 
     def visit(self, node):
         """Visit a node."""
+        # we can see that f = None 
+        # so it falls back to generic visit and returns that
+        # so we go into generic visit 
         f = self.get_visitor(node)
         if f is not None:
             return f(node)
         return self.generic_visit(node)
 
+    # this is the fallback when arg doesn't exist
+    # however, the name 'x' and 'y' are plain strings so nothing is getting written
+    # loops over every field of the node
+    # if field holds another node(isinstance(value, AST)) it visits that node
+    # otherwise it does nothing and no self.write
     def generic_visit(self, node):
         """Called if no explicit visitor function exists for a node."""
+        
+        
         for field, value in iter_fields(node):
             if isinstance(value, list):
                 for item in value:
                     if isinstance(item, AST):
+                        # this only visits child AST nodes, and the name 'y' is a plain string, so nothing gets written
                         self.visit(item)
             elif isinstance(value, AST):
                 self.visit(value)
@@ -364,6 +378,13 @@ class SourceGenerator(NodeVisitor):
         self.indentation = 0
         self.new_lines = 0
 
+    # read this function
+    # every output goes through this function 
+    # as we append x into the result array 
+    # put a conditional breakpoint x == 'lambda '
+    # on the first line of write
+    # bc lambda is written before the missing piece in our test
+
     def write(self, x):
         if self.new_lines:
             if self.result:
@@ -392,6 +413,7 @@ class SourceGenerator(NodeVisitor):
     def signature(self, node):
         want_comma = []
 
+        # this functions writes ', ' before every argument except the first 
         def write_comma():
             if want_comma:
                 self.write(', ')
@@ -401,6 +423,11 @@ class SourceGenerator(NodeVisitor):
         padding = [None] * (len(node.args) - len(node.defaults))
         for arg, default in zip(node.args, padding + node.defaults):
             write_comma()
+            # so looking at this code, seems like this could be the one that writes the arguments 
+            # so F10 into this
+            # if you do ''.join(self.result) in WATCH
+            # we can see that after we F10 self.visit(arg) it does not change in WATCH
+            # that means visit(arg) didn't write anything 
             self.visit(arg)
             if default is not None:
                 self.write('=')
@@ -630,6 +657,9 @@ class SourceGenerator(NodeVisitor):
 
     # Expressions
 
+    # def visit_arg(self, node):
+    #     self.write(node.arg)
+
     def visit_Attribute(self, node):
         self.visit(node.value)
         self.write('.' + node.attr)
@@ -774,6 +804,7 @@ class SourceGenerator(NodeVisitor):
         self.write('yield ')
         self.visit(node.value)
 
+    # visit lambda writes the keyword and then gives the arguments to signature
     def visit_Lambda(self, node):
         self.write('lambda ')
         self.signature(node.args)

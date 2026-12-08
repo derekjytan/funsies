@@ -299,7 +299,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         # other tests blew up with AttributeError in copy().
         # careful: this file has two __init__s. the error said 'PreparedRequest'
         # object, so it goes in this one, not Request's.
-        self._body_position = None
+        # self._body_position = None
 
     def prepare(self, method=None, url=None, headers=None, files=None,
         data=None, params=None, auth=None, cookies=None, hooks=None, json=None):
@@ -335,7 +335,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         # so a new field gets dropped unless it's listed here. after parts 1 + 2
         # i still got "no attribute '_body_position'" at the same spot in
         # sessions.py, which is how i knew the copy was losing it.
-        p._body_position = self._body_position
+        # p._body_position = self._body_position
         return p
 
     def prepare_method(self, method):

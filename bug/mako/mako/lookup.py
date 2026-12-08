@@ -254,6 +254,8 @@ class TemplateLookup(TemplateCollection):
                 # on POSIX and cannot be used.
                 dir = dir.replace(os.path.sep, posixpath.sep)
                 srcfile = posixpath.normpath(posixpath.join(dir, u))
+                # fix is to change this to isfile
+                # if os.path.isfile(srcfile)
                 if os.path.exists(srcfile):
                     return self._load(srcfile, uri)
 

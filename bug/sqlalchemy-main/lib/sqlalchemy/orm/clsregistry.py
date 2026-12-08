@@ -288,7 +288,7 @@ class _ModuleMarker(_ClsRegistryToken):
     def _remove_item(self, name: str) -> None:
         self.contents.pop(name, None)
 
-        # BUG 1 (test_clsregistry.py: test_class_cleanout, test_dupe_classes_cleanout)
+        # BUG (Issue #3) (test_clsregistry.py: test_class_cleanout, test_dupe_classes_cleanout)
         #
         # original buggy code:
         # if not self.contents and self.parent is not None:

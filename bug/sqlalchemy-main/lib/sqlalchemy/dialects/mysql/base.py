@@ -2351,7 +2351,7 @@ class MySQLTypeCompiler(compiler.GenericTypeCompiler):
         if not self._mysql_type(type_):
             return spec
 
-        # BUG 2 (test/dialect/mysql/test_types.py, 21 tests with UNSIGNED in the name)
+        # BUG (Issue #2) (test/dialect/mysql/test_types.py, 21 tests with UNSIGNED in the name)
         #
         # original buggy code had no unsigned check at all, only:
         # if type_.zerofill:

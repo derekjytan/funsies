@@ -48,51 +48,51 @@ import requests
 # after each response we map the files id to ours 
 # before each request we replace the files id in the body of the url with our id
 
-def get_id(body):
-    # get the "id" out of the JSON response body 
-    return json.loads(body).get('id')
+# def get_id(body):
+#     # get the "id" out of the JSON response body 
+#     return json.loads(body).get('id')
 
-def swap_ids(text, id_map):
-    # swap the file id with our id
-    for file_id, our_id in id_map.items():
-        text = text.replace(file_id, our_id)
-    return text
+# def swap_ids(text, id_map):
+#     # swap the file id with our id
+#     for file_id, our_id in id_map.items():
+#         text = text.replace(file_id, our_id)
+#     return text
 
-# with open('../requestlog-charges.json') as f:
-with open('/Users/derbear/Documents/Documents/stripe/integration/request-replay/requestlog-customer-charges.json') as f:
-    data = json.load(f)
+# # with open('../requestlog-charges.json') as f:
+# with open('/Users/derbear/Documents/Documents/stripe/integration/request-replay/requestlog-customer-charges.json') as f:
+#     data = json.load(f)
 
-    for i, d in enumerate(data):
-        request = d['request']
-        response_code = d['response']['code']
-        host = request['headers']['Host']
-        url = f"https://{host}{request['url']}"
+#     for i, d in enumerate(data):
+#         request = d['request']
+#         response_code = d['response']['code']
+#         host = request['headers']['Host']
+#         url = f"https://{host}{request['url']}"
 
-        # make the request
-        response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body'))
-        if response.status_code == response_code:
-            print(f"Request {i}: Expected {response.status_code}")
-        else:
-            print(f"Request {i}: Unexpected {response.status_code}, expected {response_code}")
+#         # make the request
+#         response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body'))
+#         if response.status_code == response_code:
+#             print(f"Request {i}: Expected {response.status_code}")
+#         else:
+#             print(f"Request {i}: Unexpected {response.status_code}, expected {response_code}")
 
 
-# def replay_log():
-#     with open('../requestlog-charges.json') as f:
-#         data = json.load(f)
+def replay_log():
+    with open('../requestlog-customer-charges.json') as f:
+        data = json.load(f)
 
-#         for i, d in enumerate(data):
-#             request = d['request']
-#             response_code = d['response']['code']
-#             host = request['headers']['Host']
-#             url = f"https://{host}{request['url']}"
+        for i, d in enumerate(data):
+            request = d['request']
+            response_code = d['response']['code']
+            host = request['headers']['Host']
+            url = f"https://{host}{request['url']}"
 
-#             # Make the request
-#             response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body', ''))
+            # Make the request
+            response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body', ''))
 
-#             if response.status_code == response_code:
-#                 print(f"Request {i}: Expected (status {response.status_code})")
-#             else:
-#                 print(f"Request {i}: Unexpected (expected {response_code}, got {response.status_code})")
+            if response.status_code == response_code:
+                print(f"Request {i}: Expected (status {response.status_code})")
+            else:
+                print(f"Request {i}: Unexpected (expected {response_code}, got {response.status_code})")
 
-# if __name__ == "__main__":
-#     replay_log()
+if __name__ == "__main__":
+    replay_log()

@@ -816,6 +816,30 @@ class _GenerateRenderMethod(object):
             #    2) a primary control line with nothing but its own ternary
             #          and end control lines
 
+            # bug is here
+            # mako parses the template into nodes 
+            # and writes it in python
+            # visitControlLine writes each % line 
+            # and is responsible for adding 'pass'
+            # when the block would be empty 
+            # however, the problem is that 
+            # when an if block contains a comment
+            # mako writes no 'pass' under the if 
+            # so the python it generates is broken
+
+            # currently, it has a check that adds pass to employ blocks
+            # by asking whether every child is a ControlLine (else / elif / endif)
+            # however, the children are both [Comment, ControlLine]
+            # the comment isn't a control line so the check returns False and no pass is written
+            
+            # fix:
+            # let the check accept Comments as well
+            # run it see if it works, we will notice that it still breaks 
+            # because the second if statement reads a c.keyword
+            # however, if we look at the variables in our debugger
+            # Comment does not have keyword
+            # Only ControlLine does, so we need to add an if check that 
+            # the keyword only runs when we are checking for ControlLine    
             if (not children or
                     compat.all(isinstance(c, parsetree.ControlLine)
                                for c in children) and

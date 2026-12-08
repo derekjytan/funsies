@@ -222,7 +222,8 @@ class ParseFunc(_ast_util.NodeVisitor):
         self.listener.varargs = node.args.vararg
         self.listener.kwargs = node.args.kwarg
 
-
+# this creates SourceGenerator
+# click into SourceGenerator
 class ExpressionGenerator(object):
 
     def __init__(self, astnode):

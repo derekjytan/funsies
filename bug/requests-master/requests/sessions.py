@@ -187,8 +187,8 @@ class SessionRedirectMixin(object):
             # partial test read "hello" first and only expects " world". it has
             # to go back to where the file was when the request was prepared,
             # which is what _body_position stores (set in prepare_body).
-            if req.body is not None and req._body_position is not None:
-                req.body.seek(req._body_position)
+            # if req.body is not None and req._body_position is not None:
+            #     req.body.seek(req._body_position)
 
             resp = self.send(
                 req,

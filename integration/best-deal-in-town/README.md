@@ -92,10 +92,11 @@ Use [API_REFERENCE.md](API_REFERENCE.md) as a lookup guide for request formats, 
 
 When your interviewer asks you to begin, open [Part 1: Estimate your collection's value with Vendor A](https://github.com/stripe-interview/best-deal-in-town/issues/1).
 
-| 2a / 2b | [Compare Vendor B, then write the buylist CSV](https://github.com/stripe-interview/best-deal-in-town/issues/5)
-
-| 3 | [Find the best price to buy cards](https://github.com/stripe-interview/best-deal-in-town/issues/2)
-
+| Part | Question |
+| --- | --- |
+| 1 | [Estimate your collection's value with Vendor A](https://github.com/stripe-interview/best-deal-in-town/issues/1) |
+| 2a / 2b | [Compare Vendor B, then write the buylist CSV](https://github.com/stripe-interview/best-deal-in-town/issues/5) |
+| 3 | [Find the best price to buy cards](https://github.com/stripe-interview/best-deal-in-town/issues/2) |
 | 4a / 4b | [Identify arbitrage opportunities](https://github.com/stripe-interview/best-deal-in-town/issues/3) |
 
 Your interviewer will introduce later parts when appropriate. Keep extending the

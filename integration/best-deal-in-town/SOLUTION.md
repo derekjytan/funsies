@@ -1,13 +1,14 @@
 # Best Deal in Town: walkthrough and solution
 
-> **What's confirmed:** only Part 1's title, "Estimate your collection's value with Vendor A"
-> (README). The parts are private GitHub issues that the interviewer reveals one at a time.
-> Later parts below are **guesses from API_REFERENCE.md**. In the interview, read each issue and
-> follow it, not this file.
+> **What's confirmed:** Parts 1 and 2 are written from the **real GitHub issue text** (#1 and #5, from
+> screenshots). Part titles 3–4 come from the README table (#2, #3); their contents below are guesses from
+> API_REFERENCE.md. In the interview, read each issue and follow it. Where it differs from this file, the
+> issue is right.
 >
-> **What's verified:** the real offers in [python/buylist.csv](python/buylist.csv) come from an earlier
-> run with a real token. The code here was **not** run in this pass (no token available). Treat it as
-> the approach, and check every output against the live API.
+> **What's verified:** the offers and totals quoted below come from an earlier run with a real token
+> ([python/buylist.csv](python/buylist.csv)). The code here was **not** run against the API in this pass (no
+> token). It was run against a local fake of the documented responses (200, `null`, 404) to check that it
+> works. Check every output against the live API.
 
 Interview setup: clone, open the repo on its own, make a venv and `pip install requests`. Set the token the
 way the README says: `export BEST_DEAL_TOKEN='<provided by your interviewer>'`. If the repo has
@@ -44,6 +45,7 @@ print(r.status_code, r.json())
    A previous real response (from your notes) looked like:
    `{"name":"Prospero the Enchanter","set_code":"HSR1","finish":"NF","listings":[{"condition":"NM","offer":2.75,"want":4}, ...]}`.
    There's **one listing per condition**, each with `offer` (per card) and `want` (how many they'll buy).
+   **The issue says to ignore `want`**: assume vendors buy any quantity.
 
 **Say:** "The file's empty, so I took the base URL and token variable from the README and put the auth header on a
 session. The ID gives me set and finish. I pass set_code so I price the exact printing, and I'll
@@ -51,7 +53,35 @@ pick the listing that matches my card's condition."
 
 ---
 
-## Part 1: Value the collection with Vendor A
+## Part 1: Estimate your collection's value with Vendor A (issue #1)
+
+### Read the issue: what it actually asks for
+Before writing, list what the issue wants, because that's what you'll be checked on:
+1. For each card, call Vendor A's buylist with **name, finish and set code**.
+2. Pick the listing that matches the row's **condition**.
+3. **Note which cards Vendor A has no offer for.**
+4. Total = `sum(offer_a × qty_owned)`. **Display the cash total and the cards without an offer.**
+
+The "Things to watch out for" list changes the code:
+- **"A buylist 404 means the requested printing is unknown. `"listings": null` means no buylist offer."**
+  So there are **three** ways to get no offer: a 404, `null`, or no listing for my condition. All three
+  go on the no-offer list.
+- **"Ignore `want`"**: multiply by `qty_owned`, not `min(qty, want)`.
+- **"Pass `set_code`"** and **"same token throughout"**: the session handles the token.
+
+**Say:** "Three outputs: the total, and a list of cards Vendor A won't buy. No offer can be a 404, null,
+or no listing for my condition, so I'll treat all three the same."
+
+### Try first: see a 404 and a `null` before handling them
+Print the status for one good card and one made-up printing:
+```python
+print(s.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "TRG1"}).status_code)
+r = s.get(BASE_URL + "vendor-a/buylist", params={"name": "Hamlet Prince of Denmark", "finish": "NF", "set_code": "ZZZ9"})
+print(r.status_code, r.text)
+```
+The issue says to expect `200`, then `404` for the unknown printing. **Check what the 404 body is**: if it has no
+`"listings"` key, `response.json()["listings"]` would crash with a `KeyError`. That's why the code checks the
+status before reading `listings`.
 
 ### Pause first: how do I read this CSV? (look it up, don't assume)
 The input is a file, `collection.csv`. Before you write the loop, ask yourself what you're reading and
@@ -107,71 +137,182 @@ import requests
 BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README; keep the trailing /
 TOKEN = os.environ["BEST_DEAL_TOKEN"]          # README: token comes from this env var
 s = requests.Session()
-s.headers["Authorization"] = f"Bearer {TOKEN}" # every request needs it; the session sends it for us
+s.headers["Authorization"] = f"Bearer {TOKEN}" # issue: same token on every request; the session sends it
 
 with open("../collection.csv", newline="") as f:
     collection = list(csv.DictReader(f))       # rows as dicts keyed by the header (tested above)
 
 total = 0
+no_offer = []                                  # issue task 3: cards Vendor A has no offer for
 for card in collection:
     set_code, number, finish = card["card_id"].split("_")   # TRG1_01_NF -> the parts the API needs
     response = s.get(BASE_URL + "vendor-a/buylist",       # no leading / or the exercise path is lost
                      params={"name": card["name"], "finish": finish,
-                             "set_code": set_code})       # set_code = exact printing (duplicate names); params= encodes spaces
-    data = response.json()
+                             "set_code": set_code})       # issue: set_code = exact printing; params= encodes spaces
 
-    value = 0                                    # stays 0 if there's no offer for this condition
-    for listing in data["listings"] or []:       # one listing per condition; null = not buying
-        if listing["condition"] == card["condition"]:          # only the condition we own
-            value = listing["offer"] * int(card["qty_owned"])  # offer is per card; CSV gives strings
-    print(card["card_id"], card["condition"], card["qty_owned"], value)   # one line per card to check by eye
-    total += value
+    offer = None                                 # None = no offer (stays None for 404 / null / no match)
+    if response.status_code == 200:              # issue: 404 = printing unknown, which is no offer
+        for listing in response.json()["listings"] or []:      # one listing per condition; null = not buying
+            if listing["condition"] == card["condition"]:      # issue task 2: the row's condition
+                offer = listing["offer"]
+
+    if offer is None:
+        no_offer.append(card["card_id"])
+    else:
+        total += offer * int(card["qty_owned"])  # issue: offer × qty_owned, ignore want; CSV gives strings
+    print(card["card_id"], card["condition"], card["qty_owned"], offer)   # one line per card to check by eye
+
 print(f"Total: {total:.2f}")                     # :.2f hides float noise like 30.000000000004
+print("No offer from Vendor A:", no_offer)       # issue: display these with the total
 ```
 
 ### Why
-- **`csv.DictReader`**: found and tested above. Rows are dicts keyed by the header, and it skips the header row.
-- **`newline=""`**: the csv docs say to open CSV files with it (it matters for quoted fields that contain newlines).
+- **`offer = None`, not `value = 0`**: the issue wants the no-offer cards *listed*, so you need to tell
+  "no offer" apart from a price. `None` does that, and Part 2 needs the same distinction ("an unavailable
+  offer is different from a real zero offer").
+- **`status_code == 200` before `.json()["listings"]`**: the issue says a 404 means the printing is
+  unknown. Treat it as no offer instead of crashing on a body that has no `listings`.
+- **`or []`**: `"listings": null` means not buying. Looping over `None` crashes, and with `[]` the offer stays `None`.
+- **`qty_owned`, not `min(qty, want)`**: the issue says to ignore `want`.
 - **`params=`**: `requests` URL-encodes names with spaces. Building `"name=" + name` by hand breaks on `&` or `#`.
-- **`BASE_URL + "vendor-a/buylist"`**: no leading `/`. The reference warns a leading slash drops the exercise path.
-- **`data["listings"] or []`**: a vendor that isn't buying returns `"listings": null`, and looping over `None` crashes.
-- **`qty_owned` is a string** from the CSV, so use `int()`.
-- **Money**: print with `:.2f`, because float sums show things like `30.000000000004`.
+- **`newline=""`**: the csv docs say to open CSV files with it (it matters for quoted fields that contain newlines).
 
-### Ask the interviewer (don't assume)
-- **`want`**: if I own 4 and they want 3, is the value 3 × offer? (`min(qty, want)` is a one-word change.)
-- Should cards they're not buying count as 0 or be listed separately?
-- Should I check the returned `set_code` matches mine? (The reference says to check it.)
+### You see (earlier real run, values are per token)
+Every card had a Vendor A offer for its condition, so the no-offer list was empty:
+```
+...
+Total: 164.44
+No offer from Vendor A: []
+```
+`CMF1_02_F` (Puck Mischief Maker, 5 × 19.00 = 95.00) is most of the total. With a different token, cards may
+appear on the no-offer list. That's why the code handles it even though this run didn't need to.
+
+### Ask the interviewer
+- Should I also check that the returned `set_code` matches mine? (The reference says to. Passing
+  `set_code` should already select it.)
+
+**Say:** "For each card I ask Vendor A what it pays for that exact printing and take the offer for my
+condition. A 404, a null, or no matching condition all mean no offer, and those cards go on a list I print
+with the total."
 
 ---
 
-## Likely Part 2: Compare Vendor A and B, write `buylist.csv` (your earlier run)
+## Part 2a: Compare with Vendor B (issue #5)
 
-Your earlier code wrote [python/buylist.csv](python/buylist.csv) with
-`card_id,condition,qty_owned,offer_a,offer_b,best_vendor,best_offer`. Real rows:
-```
-TRG1_01_NF,NM,2,2,,Vendor A,2
-TRG1_02_F,LP,1,4.4,4.95,Vendor B,4.95
-HSR1_02_F,NM,1,8.5,17.5,Vendor B,17.5
-```
+### Read the issue
+1. Fetch Vendor B's buylist offer for every row. **"Vendor B uses the same API shape as Vendor A."**
+2. **Keep both vendors' offers** and choose the highest available one.
+3. **Recompute the total** using best offer × `qty_owned`.
 
-**⚠️ Bug in that run:** [python/main.py](python/main.py) only sets `offer_b` when B *beats* A, so a
-blank `offer_b` can mean "B offered less", not "B isn't buying". Look up each vendor's offer separately,
-then compare:
+Watch out for:
+- Match the same printing and condition at both vendors.
+- **"An unavailable offer is different from a real zero offer."** Keep rows where one or both vendors have no quote.
+- **Ties:** either vendor is fine, but use a consistent policy.
+- Keep ignoring `want`, and use the same token.
+
+**Say:** "B has the same shape as A, so I'll move the lookup into a function and call it once per vendor.
+I keep both offers, then pick the higher one. Ties go to A."
+
+### Write
+Move Part 1's lookup into a function (same code, with `vendor` as a parameter), then use it twice:
 ```python
-def offer_for(vendor, card, set_code, finish):   # same request for both vendors, so one function
-    response = s.get(BASE_URL + f"{vendor}/buylist",
+def offer_for(vendor, card, set_code, finish):  # same API shape for A and B, so one function
+    response = s.get(BASE_URL + vendor + "/buylist",
                      params={"name": card["name"], "finish": finish, "set_code": set_code})
+    if response.status_code != 200:             # 404 = printing unknown, so no offer
+        return None
     for listing in response.json()["listings"] or []:
-        if listing["condition"] == card["condition"]:
+        if listing["condition"] == card["condition"]:   # same printing and condition at both vendors
             return listing["offer"]
-    return None                                     # None = no offer, which is not the same as 0
+    return None                                 # None = unavailable, which is not the same as 0
 
-offer_a = offer_for("vendor-a", card, set_code, finish)   # look up both first...
-offer_b = offer_for("vendor-b", card, set_code, finish)   # ...then compare (the old bug mixed the two)
+total_a = 0
+total_best = 0
+for card in collection:
+    set_code, number, finish = card["card_id"].split("_")
+    offer_a = offer_for("vendor-a", card, set_code, finish)   # look up both first...
+    offer_b = offer_for("vendor-b", card, set_code, finish)   # ...then compare (keep both: issue task 2)
+
+    if offer_b is not None and (offer_a is None or offer_b > offer_a):   # B only if it strictly beats A
+        best_vendor, best_offer = "Vendor B", offer_b
+    elif offer_a is not None:                   # ties land here, so A wins ties (a consistent policy)
+        best_vendor, best_offer = "Vendor A", offer_a
+    else:
+        best_vendor, best_offer = None, None    # neither is buying; keep the row anyway
+
+    qty = int(card["qty_owned"])
+    if offer_a is not None:
+        total_a += offer_a * qty                # Part 1's total, still shown
+    if best_offer is not None:
+        total_best += best_offer * qty          # issue task 3: recompute with the best offer
+    print(card["card_id"], card["condition"], qty, offer_a, offer_b, best_vendor, best_offer)
+
+print(f"Total (Vendor A only): {total_a:.2f}")
+print(f"Total (best offer):    {total_best:.2f}")
 ```
-Then `best` = whichever isn't `None` and is higher. Write rows with `csv.DictWriter`.
-`main.py` also returns `vendor` before it's assigned in its 404 branch, which crashes if both vendors 404.
+
+### Why
+- **A function now, not in Part 1**: in Part 1 there was one vendor. With two vendors and the same shape, a
+  function avoids copy-pasting the request and the condition loop.
+- **Look up both, then compare**: your earlier `main.py` only set `offer_b` when B *beat* A, so a blank
+  `offer_b` could mean "B offered less". The issue says to keep both offers, so separate looking up from choosing.
+- **`is not None`, not `if offer_b:`**: a real offer of `0` is falsy, and the issue says a zero offer is
+  different from unavailable.
+- **`offer_b > offer_a` (strict)**: a tie goes to A every time. That's the consistent policy the issue asks for.
+  Say it out loud.
+
+### You see (earlier real run, values are per token)
+Totals: **Vendor A only 164.44**, **best offer 177.82**. B pays more on most cards, e.g. `HSR1_02_F`
+(Juliet of Capulet): A 8.50, B 17.50. (The best-offer total is reliable from the old file, because its
+`best_offer` column was right even though `offer_b` was sometimes wrongly blank.)
+
+---
+
+## Part 2b: Write `buylist.csv` (issue #5)
+
+### Read the issue
+- **All 15 rows**, columns exactly: `card_id,condition,qty_owned,offer_a,offer_b,best_vendor,best_offer`.
+- `offer_a`, `offer_b` and `best_offer` are **cash offers per copy**. Calculate the cash total using `qty_owned`.
+- **"Mark unavailable quotes explicitly"**, and keep a row even when neither vendor has an offer.
+
+"Explicitly" means not a blank cell: a blank looks like missing data. Pick a marker such as `N/A`, and say it out loud.
+
+### Write
+Inside the Part 2a loop, save one row per card; after the loop, write them all:
+```python
+rows = []                                       # before the loop
+
+# inside the loop, after picking the best:
+rows.append({"card_id": card["card_id"], "condition": card["condition"],
+             "qty_owned": card["qty_owned"],
+             "offer_a": "N/A" if offer_a is None else offer_a,            # issue: mark unavailable explicitly
+             "offer_b": "N/A" if offer_b is None else offer_b,
+             "best_vendor": "N/A" if best_vendor is None else best_vendor,  # neither buying: keep the row
+             "best_offer": "N/A" if best_offer is None else best_offer})
+
+# after the loop: write once, when every row is ready
+with open("buylist.csv", "w", newline="") as f:          # newline="": the csv docs say so (no blank lines)
+    writer = csv.DictWriter(f, fieldnames=["card_id", "condition", "qty_owned", "offer_a",
+                                           "offer_b", "best_vendor", "best_offer"])   # the issue's exact columns and order
+    writer.writeheader()
+    writer.writerows(rows)
+print(len(rows), "rows written")                # issue: should be 15
+```
+`total_best` from 2a is the cash total. Keep printing it.
+
+### Why
+- **`"N/A"` only when writing**: the comparison in 2a needs `None`, so convert only at the end.
+- **`DictWriter` with `fieldnames`**: the columns come out in the issue's order and can't shift.
+- **`len(rows)`**: a quick check against the issue's "all 15 rows".
+
+### You see
+Rows where both vendors are buying look like your earlier run's, e.g. `TRG1_02_F,LP,1,4.4,4.95,Vendor B,4.95`.
+A vendor that isn't buying now shows `N/A` instead of a blank, e.g. `...,2,N/A,Vendor A,2`. (Your earlier file
+has blank `offer_b` cells, but because of the old bug a blank there can mean either "not buying" or "B
+offered less". Rerun to see which.)
+
+**Say:** "I keep both offers per card, pick the higher one with ties going to A, and write all 15 rows. A vendor
+with no quote shows N/A, not a blank, and not 0."
 
 ---
 
