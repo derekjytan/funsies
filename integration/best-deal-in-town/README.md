@@ -14,18 +14,18 @@ The starting collection is in [collection.csv](collection.csv). If anything in t
 
 ## Language starters
 
-| Language | Starter | HTTP | JSON |
-| --- | --- | --- | --- |
-| C++ | [cpp](cpp/) | CPR | nlohmann/json |
-| C# | [csharp](csharp/) | HttpClient | System.Text.Json |
-| Go | [go](go/) | net/http | encoding/json |
-| Java | [java](java/) | java.net.http | Gson |
-| JavaScript | [javascript](javascript/) | Built-in fetch | Built-in JSON |
-| Kotlin | [kotlin](kotlin/) | java.net.http | Gson |
-| Python | [python](python/) | requests | json |
-| Ruby | [ruby](ruby/) | Net::HTTP | JSON |
-| Rust | [rust](rust/) | reqwest | serde_json |
-| Scala | [scala](scala/) | java.net.http | ujson |
+| Language   | Starter                   | HTTP           | JSON             |
+| ---------- | ------------------------- | -------------- | ---------------- |
+| C++        | [cpp](cpp/)               | CPR            | nlohmann/json    |
+| C#         | [csharp](csharp/)         | HttpClient     | System.Text.Json |
+| Go         | [go](go/)                 | net/http       | encoding/json    |
+| Java       | [java](java/)             | java.net.http  | Gson             |
+| JavaScript | [javascript](javascript/) | Built-in fetch | Built-in JSON    |
+| Kotlin     | [kotlin](kotlin/)         | java.net.http  | Gson             |
+| Python     | [python](python/)         | requests       | json             |
+| Ruby       | [ruby](ruby/)             | Net::HTTP      | JSON             |
+| Rust       | [rust](rust/)             | reqwest        | serde_json       |
+| Scala      | [scala](scala/)           | java.net.http  | ujson            |
 
 ## API access
 
@@ -91,6 +91,12 @@ verification enabled. Running the local starter still works without a token.
 Use [API_REFERENCE.md](API_REFERENCE.md) as a lookup guide for request formats, responses, and errors.
 
 When your interviewer asks you to begin, open [Part 1: Estimate your collection's value with Vendor A](https://github.com/stripe-interview/best-deal-in-town/issues/1).
+
+| 2a / 2b | [Compare Vendor B, then write the buylist CSV](https://github.com/stripe-interview/best-deal-in-town/issues/5)
+
+| 3 | [Find the best price to buy cards](https://github.com/stripe-interview/best-deal-in-town/issues/2)
+
+| 4a / 4b | [Identify arbitrage opportunities](https://github.com/stripe-interview/best-deal-in-town/issues/3) |
 
 Your interviewer will introduce later parts when appropriate. Keep extending the
 same program and wait for each subsection before starting it.

@@ -6,7 +6,7 @@ one works.
 
 Practice projects here: [request-replay/](request-replay/), [bikemap/](bikemap/),
 [packetpost/](packetpost/), [packetpost-2/](packetpost-2/),
-[reconciliation/](reconciliation/), [best-deal-in-town/](best-deal-in-town/),
+[reconciliation/](reconciliation/), [datalake/](datalake/), [best-deal-in-town/](best-deal-in-town/),
 [best-deal-in-town-main/](best-deal-in-town-main/).
 
 > Reminder (see [root README](../README.md)): in the interview you open only the cloned
@@ -20,6 +20,7 @@ live (what to read, what to try first, what the real output was, the code, and w
 | Project | Guide | Notes |
 |---|---|---|
 | request-replay | [SOLUTION.md](request-replay/SOLUTION.md) | **Includes the debugging part** (customer-charges log) |
+| datalake | [SOLUTION.md](datalake/SOLUTION.md) | Rebuilt from prompt screenshots; **our own mock server** (FastAPI, `/docs`), real repo not available. Pass = Part 5 |
 | packetpost-2 | [SOLUTION.md](packetpost-2/SOLUTION.md) | Print errors first, then handle 409/410/429; batch variant |
 | packetpost | [SOLUTION.md](packetpost/SOLUTION.md) | Smaller version; 409 recovery bonus |
 | reconciliation | [SOLUTION.md](reconciliation/SOLUTION.md) | Fixed-width files; disputes found by printing the leftover |
@@ -57,6 +58,11 @@ Add other imports (`json`, `csv`, `time`, …) when a part first needs them.
 1. **Understand.** Read the prompt and open the data file or API docs. Say back what the
    input is, what the output should be, and what's ambiguous. Ask the interviewer about anything ambiguous.
 2. **Plan out loud.** A few steps: load → loop → do the thing → print/check.
+   - **Check what you're unsure of before you use it.** Units, types and formats: what a function returns (e.g.
+     `time.time()` is *seconds* as a *float*, but the doc may want milliseconds), how to zero-pad (`f"{n:022d}"`),
+     what a header or field holds. Check in a `python3` terminal with `help(...)` and one tiny example, then
+     compare against the doc or an example file. Say what you found. Never assume a unit.
+     Example: [reconciliation Part 2(a)](reconciliation/SOLUTION.md).
 3. **Code it simply.** Write what you'd type live: one loop, plain names, no helpers or error
    handling unless the part asks for it. Write **only what this part needs**, not later parts.
 4. **Run it and check the output** against the expected result in the prompt.

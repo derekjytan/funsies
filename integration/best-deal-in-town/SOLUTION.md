@@ -104,28 +104,29 @@ import csv
 import os
 import requests
 
-BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"
-TOKEN = os.environ["BEST_DEAL_TOKEN"]
+BASE_URL = "https://not-a-startup-interview.com/api/v1/exercises/best-deal-in-town/"  # README; keep the trailing /
+TOKEN = os.environ["BEST_DEAL_TOKEN"]          # README: token comes from this env var
 s = requests.Session()
-s.headers["Authorization"] = f"Bearer {TOKEN}"
+s.headers["Authorization"] = f"Bearer {TOKEN}" # every request needs it; the session sends it for us
 
 with open("../collection.csv", newline="") as f:
-    collection = list(csv.DictReader(f))
+    collection = list(csv.DictReader(f))       # rows as dicts keyed by the header (tested above)
 
 total = 0
 for card in collection:
-    set_code, number, finish = card["card_id"].split("_")
-    response = s.get(BASE_URL + "vendor-a/buylist",
-                     params={"name": card["name"], "finish": finish, "set_code": set_code})
+    set_code, number, finish = card["card_id"].split("_")   # TRG1_01_NF -> the parts the API needs
+    response = s.get(BASE_URL + "vendor-a/buylist",       # no leading / or the exercise path is lost
+                     params={"name": card["name"], "finish": finish,
+                             "set_code": set_code})       # set_code = exact printing (duplicate names); params= encodes spaces
     data = response.json()
 
-    value = 0
-    for listing in data["listings"] or []:
-        if listing["condition"] == card["condition"]:
-            value = listing["offer"] * int(card["qty_owned"])
-    print(card["card_id"], card["condition"], card["qty_owned"], value)
+    value = 0                                    # stays 0 if there's no offer for this condition
+    for listing in data["listings"] or []:       # one listing per condition; null = not buying
+        if listing["condition"] == card["condition"]:          # only the condition we own
+            value = listing["offer"] * int(card["qty_owned"])  # offer is per card; CSV gives strings
+    print(card["card_id"], card["condition"], card["qty_owned"], value)   # one line per card to check by eye
     total += value
-print(f"Total: {total:.2f}")
+print(f"Total: {total:.2f}")                     # :.2f hides float noise like 30.000000000004
 ```
 
 ### Why
@@ -158,16 +159,16 @@ HSR1_02_F,NM,1,8.5,17.5,Vendor B,17.5
 blank `offer_b` can mean "B offered less", not "B isn't buying". Look up each vendor's offer separately,
 then compare:
 ```python
-def offer_for(vendor, card, set_code, finish):
+def offer_for(vendor, card, set_code, finish):   # same request for both vendors, so one function
     response = s.get(BASE_URL + f"{vendor}/buylist",
                      params={"name": card["name"], "finish": finish, "set_code": set_code})
     for listing in response.json()["listings"] or []:
         if listing["condition"] == card["condition"]:
             return listing["offer"]
-    return None
+    return None                                     # None = no offer, which is not the same as 0
 
-offer_a = offer_for("vendor-a", card, set_code, finish)
-offer_b = offer_for("vendor-b", card, set_code, finish)
+offer_a = offer_for("vendor-a", card, set_code, finish)   # look up both first...
+offer_b = offer_for("vendor-b", card, set_code, finish)   # ...then compare (the old bug mixed the two)
 ```
 Then `best` = whichever isn't `None` and is higher. Write rows with `csv.DictWriter`.
 `main.py` also returns `vendor` before it's assigned in its 404 branch, which crashes if both vendors 404.
@@ -187,12 +188,12 @@ status of every response, then add a retry loop:
 ```python
 while True:
     response = s.get(BASE_URL + f"cards/{card_id}")
-    if response.status_code == 429:
-        time.sleep(int(response.headers["Retry-After"]))
-    elif response.status_code in (502, 503):
-        time.sleep(1)
+    if response.status_code == 429:                       # rate limited
+        time.sleep(int(response.headers["Retry-After"]))  # wait as long as the server says
+    elif response.status_code in (502, 503):              # temporary server error
+        time.sleep(1)                                     # short wait, then try again
     else:
-        break
+        break                                             # 200 or 404: a real answer, stop retrying
 ```
 IDs need two-digit numbers (`TRG1_1_NF` → 404), so a "repair the collection" part may involve that.
 

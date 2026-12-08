@@ -166,24 +166,24 @@ TOKEN = os.environ["BEST_DEAL_TOKEN"]
 def main():
     total = 0
     with open("../collection.csv") as f:
-        for card in csv.DictReader(f):
-            # TRG1_01_NF -> set code, collector number, finish
-            set_code, number, finish = card["card_id"].split("_")
+        for card in csv.DictReader(f):                    # rows as dicts keyed by the header (tested above)
+            set_code, number, finish = card["card_id"].split("_")   # TRG1_01_NF -> the parts the API needs
 
-            response = requests.get(BASE_URL + "vendor-a/buylist",
-                                    params={"name": card["name"], "finish": finish, "set_code": set_code},
-                                    headers={"Authorization": f"Bearer {TOKEN}"})
+            response = requests.get(BASE_URL + "vendor-a/buylist",  # no leading / or the exercise path is lost
+                                    params={"name": card["name"], "finish": finish,
+                                            "set_code": set_code},  # set_code = exact printing; params= encodes spaces
+                                    headers={"Authorization": f"Bearer {TOKEN}"})   # required on every request
             data = response.json()
 
-            value = 0
-            for listing in data["listings"] or []:
-                if listing["condition"] == card["condition"]:
-                    value = listing["offer"] * int(card["qty_owned"])
+            value = 0                                     # stays 0 if there's no offer for this condition
+            for listing in data["listings"] or []:        # one listing per condition; null = not buying
+                if listing["condition"] == card["condition"]:          # only the condition we own
+                    value = listing["offer"] * int(card["qty_owned"])  # offer is per card; CSV gives strings
 
-            print(card["card_id"], card["condition"], card["qty_owned"], value)
+            print(card["card_id"], card["condition"], card["qty_owned"], value)   # one line per card to check by eye
             total += value
 
-    print(f"Total: {total:.2f}")
+    print(f"Total: {total:.2f}")                          # :.2f hides float noise like 30.000000000004
 ```
 
 ### Why each piece
@@ -229,23 +229,23 @@ you see.
 Change the single request into a loop over both vendors, keeping each vendor's offer:
 ```python
 offers = {}
-for vendor in ["vendor-a", "vendor-b"]:
+for vendor in ["vendor-a", "vendor-b"]:              # same API shape, so loop instead of copy-paste
     response = requests.get(BASE_URL + vendor + "/buylist",
                             params={"name": card["name"], "finish": finish, "set_code": set_code},
                             headers={"Authorization": f"Bearer {TOKEN}"})
-    offers[vendor] = None
+    offers[vendor] = None                            # None = no offer, which is not the same as 0
     for listing in response.json()["listings"] or []:
         if listing["condition"] == card["condition"]:
-            offers[vendor] = listing["offer"]
+            offers[vendor] = listing["offer"]        # keep every vendor's offer, then compare
 
 offer_a = offers["vendor-a"]
 offer_b = offers["vendor-b"]
-if offer_b is not None and (offer_a is None or offer_b > offer_a):
+if offer_b is not None and (offer_a is None or offer_b > offer_a):   # B only if it strictly beats A
     best_vendor, best_offer = "Vendor B", offer_b
-elif offer_a is not None:
+elif offer_a is not None:                            # ties land here, so A wins ties (a consistent policy)
     best_vendor, best_offer = "Vendor A", offer_a
 else:
-    best_vendor, best_offer = None, None
+    best_vendor, best_offer = None, None             # neither vendor is buying; keep the row anyway
 ```
 
 ### Why
@@ -266,15 +266,15 @@ B pays more on most cards, e.g. `HSR1_02_F` (Juliet of Capulet): A 8.50, B 17.50
 ### Write
 Collect one dict per card inside the loop, then write them all after the loop:
 ```python
-rows.append({"card_id": card["card_id"], "condition": card["condition"],
+rows.append({"card_id": card["card_id"], "condition": card["condition"],   # one row per card, all 15
              "qty_owned": card["qty_owned"], "offer_a": offer_a, "offer_b": offer_b,
              "best_vendor": best_vendor, "best_offer": best_offer})
 
-# after the loop
-with open("buylist.csv", "w", newline="") as f:
+# after the loop: write once, when every row is ready
+with open("buylist.csv", "w", newline="") as f:      # newline="": the csv docs say so (no blank lines)
     writer = csv.DictWriter(f, fieldnames=["card_id", "condition", "qty_owned",
-                                           "offer_a", "offer_b", "best_vendor", "best_offer"])
-    writer.writeheader()
+                                           "offer_a", "offer_b", "best_vendor", "best_offer"])   # the issue's exact columns and order
+    writer.writeheader()                             # the header row first
     writer.writerows(rows)
 ```
 (Start with `rows = []` before the loop. **Use the column names and order the issue asks
@@ -313,21 +313,21 @@ other cards in the list too. That's why you match instead of taking `results[0]`
 
 ### Write (shape)
 ```python
-best_price, best_vendor = None, None
+best_price, best_vendor = None, None                 # None until we find any price
 
 for vendor in ["vendor-a", "vendor-b"]:
     response = requests.get(BASE_URL + vendor + "/search", params=..., headers=...)
     if response.status_code == 404:
-        continue                                   # not carried
+        continue                                   # not carried (search uses 404, not null)
     for listing in response.json()["listings"]:
-        if listing["condition"] == condition and listing["stock"] > 0:
-            if best_price is None or listing["price"] < best_price:
+        if listing["condition"] == condition and listing["stock"] > 0:      # right condition, and in stock
+            if best_price is None or listing["price"] < best_price:        # buying, so lowest price wins
                 best_price, best_vendor = listing["price"], vendor
 
 response = requests.get(BASE_URL + "vendor-c/search",
-                        params={"q": f"{name} {set_code} {finish}"}, headers=...)
-for result in response.json()["results"]:
-    if result["name"].lower() == name.lower() and result["set_code"] == set_code and result["finish"] == finish:
+                        params={"q": f"{name} {set_code} {finish}"}, headers=...)   # C is free text
+for result in response.json()["results"]:          # ranked by relevance, so results[0] can be the wrong card
+    if result["name"].lower() == name.lower() and result["set_code"] == set_code and result["finish"] == finish:   # match all three
         for listing in result["listings"]:
             ...same check as above, vendor = "vendor-c"
 ```
