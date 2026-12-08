@@ -16,6 +16,7 @@ Code: [python/part1.py](python/part1.py), [python/part2.py](python/part2.py).
 ## Part 1: Replay `requestlog-charges.json`
 
 ### Read
+
 - The README: replay each request to `api.stripe.com` and compare **only the status code**
   (IDs and timestamps vary).
 - **Open the JSON file before writing code.** It's a list. Each entry has:
@@ -27,6 +28,7 @@ Code: [python/part1.py](python/part1.py), [python/part2.py](python/part2.py).
 has its host, auth header and form body, so I can send it as-is."
 
 ### Write
+
 ```python
 import json
 import requests
@@ -47,21 +49,51 @@ for i, d in enumerate(data):
 ```
 
 ### Why
+
 - **URL = `https://` + `Host` header + `url`**: the log stores only the path, and the host is in the headers.
 - **`requests.request(method, ...)`**: one call for any method, instead of an if/elif on POST/GET.
 - **`headers=request['headers']`**: reuses the logged `Authorization` (the test key) and
   `Content-Type: application/x-www-form-urlencoded`.
 - **`data=` not `json=`**: the body is already a form-encoded string, so send it raw.
 - **Print the index and both codes**: when something fails you know which entry and how.
-- **Path**: run from the project root (`python python/part1.py`). If you see
-  `FileNotFoundError`, print `os.getcwd()` and fix the path. Don't guess.
+- **Path `'requestlog-charges.json'`, not `'../requestlog-charges.json'`**: see the next section.
+
+### ⚠️ The path: write it relative to the project root, because that's where the debugger runs
+
+A relative path in `open()` is resolved from the folder Python is **run from** (the working directory),
+**not** from the folder the `.py` file is in.
+
+- **Debug Python File** runs from the folder open in VS Code, which is the project root. You can see
+  it in the terminal, just before python: `cd .../request-replay ; ... python/test.py`.
+- So `'../requestlog-customer-charges.json'` works from a terminal _inside_ `python/`, but in the
+  debugger it points one folder above the project and fails:
+  ```
+  FileNotFoundError: [Errno 2] No such file or directory: '../requestlog-customer-charges.json'
+  ```
+
+| Run from                                               | `'../requestlog-...json'` points to | Works? |
+| ------------------------------------------------------ | ----------------------------------- | ------ |
+| `request-replay/python/` (`cd python; python test.py`) | `request-replay/requestlog-...json` | ✅     |
+| `request-replay/` (**the debugger**)                   | `integration/requestlog-...json`    | ❌     |
+
+**Fix:** remove the `../`, so the path is `open('requestlog-customer-charges.json')`. Then it works in the
+debugger and with `python python/part1.py` from the root. Don't hard-code `/Users/...` either: the
+interview machine has a different path.
+
+**Don't guess, check:** pause on the `open(` line and type `import os; os.getcwd()` in the Debug Console.
+Real output in the debugger: `'/Users/.../integration/request-replay'`, the root and not `python/`. The
+file is in that folder, so the path needs no `../`.
+
+**Say:** "The debugger runs from the project root, so I'll write the path relative to the root."
 
 ### Output (real)
+
 ```
 Request 0: Expected 200
 Request 1: Expected 200
 Request 2: Expected 402
 ```
+
 Request 2 is a declined card. The **logged** code is 402 too, so it matches. That's correct.
 
 **Say:** "All three match, including the 402, because we compare against the logged code, not against 200."
@@ -84,35 +116,75 @@ Request 5: Unexpected 404, expected 200
 Don't guess. Debug it. Start at the **first** failure, request 2.
 
 ### Pause 1: Why does request 2 fail?
+
 **Do:** click left of the line number on `if response.status_code == response_code:` (a red dot
 appears). Right-click the dot → **Edit Breakpoint → Expression** → `i == 2`. Then run
 **Debug Python File**.
+(Check first that the path in `open(` has **no `../`**. The debugger runs from the project root, see
+["The path"](#️-the-path-write-it-relative-to-the-project-root-because-thats-where-the-debugger-runs).)
 
 **Why there:** that line runs right after the request is sent, so both the request and the real response are in scope.
 
 **You see (VARIABLES):**
+
 - `i = 2`
 - `request['body'] = 'amount=123&currency=usd&customer=cus_7aOWdO54yUSmHn0'`
 - `response = <Response [400]>`
 
-**DEBUG CONSOLE:**
+**DEBUG CONSOLE: look at the whole body first, then drill in.** You don't know the error's shape yet,
+so don't type `['error']['message']` from memory. Print the raw body and read it:
+
 ```
+>>> response.status_code
+400
+>>> print(response.text)
+{
+  "error": {
+    "code": "resource_missing",
+    "doc_url": "https://stripe.com/docs/error-codes/resource-missing",
+    "message": "No such customer: 'cus_7aOWdO54yUSmHn0'",
+    "param": "customer",
+    "request_log_url": "https://dashboard.stripe.com/acct_.../test/workbench/logs?object=req_...",
+    "type": "invalid_request_error"
+  }
+}
+```
+
+(Or expand `response` in VARIABLES. `print(response.text)` is quicker and shows all of it.)
+
+**Read the shape:** the top level has one key, `"error"`. Inside it, `"message"` is the human-readable
+reason and `"param": "customer"` says which field was wrong. So the path to the reason is
+`['error']['message']`. Check it, one level at a time:
+
+```
+>>> response.json().keys()
+dict_keys(['error'])
 >>> response.json()['error']['message']
 "No such customer: 'cus_7aOWdO54yUSmHn0'"
 ```
+
+- **`.json()`, not `.text`**: `.text` is one string, so you can't index it by key. `.json()` parses it into a dict.
+- From now on you know Stripe's error shape (`{"error": {"message": ..., "param": ...}}`), so for later
+  failures (Pause 4) you can go straight to `['error']['message']`.
+
+**Say:** "I don't know what the error body looks like, so I'll print it first. It's
+`{"error": {...}}`, the message says _No such customer_, and `param` says it's the `customer` field."
 
 **What it tells you:** the request sends a customer ID that doesn't exist on this account.
 
 **Say:** "Request 2 charges customer cus_7aOW..., and Stripe says that customer doesn't exist. So where did that ID come from?"
 
 ### Pause 2: Where does `cus_7aOW...` come from?
+
 **Do:** Cmd+F for `cus_7aOWdO54yUSmHn0` in `requestlog-customer-charges.json`. It first appears in
 **request 0's response body** (`"id": "cus_7aOWdO54yUSmHn0"`). Request 0 is `POST /v1/customers`.
 
 **What it tells you:** request 2 depends on the customer that request 0 **created**.
 
 ### Pause 3: What did OUR request 0 create?
+
 **Do:** change the breakpoint condition to `i == 0` and restart. Add two **WATCH** expressions:
+
 - `json.loads(d['response']['body'])['id']` → `'cus_7aOWdO54yUSmHn0'` (the file's ID)
 - `response.json()['id']` → `'cus_...'` (a **different**, new ID)
 
@@ -120,6 +192,7 @@ appears). Right-click the dot → **Edit Breakpoint → Expression** → `i == 2
 still sends the **old** ID from the file.
 
 Write it down as you go, in a NOTES comment in the code. Copy IDs from WATCH, don't retype them:
+
 ```python
 # NOTES
 # req 2 sends customer=cus_7aOWdO54yUSmHn0 -> "No such customer"
@@ -128,6 +201,7 @@ Write it down as you go, in a NOTES comment in the code. Copy IDs from WATCH, do
 ```
 
 ### Pause 4: Confirm 3–5 are the same problem
+
 **Do:** condition `i == 3`. VARIABLES shows `request['url'] = '/v1/charges/ch_27U5scLw6ytdrHzio6iksSLE/refunds'`,
 and the console gives `"No such charge: 'ch_27U5sc...'"`. Cmd+F shows that ID is **request 1's** logged
 response id (the card charge). Requests 4 and 5 use the same `ch_` (and request 4 uses `re_27U5y...` from
@@ -136,26 +210,29 @@ request 3's response).
 **Conclusion (say it):** "Later requests reuse IDs that earlier requests created. When we replay, Stripe gives
 us new IDs, so the old ones in the file don't exist. IDs show up in both the body and the URL."
 
-| Pause | Breakpoint | Saw | Next move |
-|---|---|---|---|
-| 1 | `i == 2` | sends `cus_7aOW...` → No such customer | find where that ID came from |
-| 2 | Cmd+F in file | it's request 0's logged response id | check what our request 0 returned |
-| 3 | `i == 0` | file id ≠ our id | check whether 3–5 fail the same way |
-| 4 | `i == 3` | `ch_27U5sc...` in URL = request 1's logged id | fix: map old → new IDs |
+| Pause | Breakpoint    | Saw                                           | Next move                           |
+| ----- | ------------- | --------------------------------------------- | ----------------------------------- |
+| 1     | `i == 2`      | sends `cus_7aOW...` → No such customer        | find where that ID came from        |
+| 2     | Cmd+F in file | it's request 0's logged response id           | check what our request 0 returned   |
+| 3     | `i == 0`      | file id ≠ our id                              | check whether 3–5 fail the same way |
+| 4     | `i == 3`      | `ch_27U5sc...` in URL = request 1's logged id | fix: map old → new IDs              |
 
 ---
 
 ## Part 2: Fix it with an ID map
 
 ### Plan (from the notes)
+
 We already have both IDs at the moment we need them: the file's (`d['response']['body']`) and
 ours (`response.text`). So:
+
 1. **After** each response: remember `file_id → our_id`.
 2. **Before** each request: swap any file IDs in the URL and body for ours.
 
 This works because the log is in order: an ID is always created before it's used.
 
 ### Write
+
 ```python
 def get_id(body):
     # the "id" field of a JSON response body
@@ -172,10 +249,9 @@ id_map = {}
 for i, d in enumerate(data):
     request = d['request']
     response_code = d['response']['code']
-    host = request['headers']['Host']
 
     # before the request: use our ids
-    url = f"https://{host}{swap_ids(request['url'], id_map)}"
+    url = f"https://{request['headers']['Host']}{swap_ids(request['url'], id_map)}"
     body = swap_ids(request.get('body'), id_map)
 
     response = requests.request(request['method'], url, headers=request['headers'], data=body)
@@ -193,6 +269,7 @@ for i, d in enumerate(data):
 ```
 
 ### Why
+
 - **`text.replace`** on URL and body: the IDs appear as plain substrings
   (`customer=cus_...`, `/charges/ch_.../refunds`), so a string replace covers both places.
 - **`.get('id')`**: some bodies might not have an `id`. Use `None` then instead of crashing.
@@ -200,13 +277,72 @@ for i, d in enumerate(data):
 - **Map after every request**, not only creates: a GET (requests 4 and 5) returns an object we already
   mapped, so it just stores the same pair again. Simpler than working out which requests create things.
 
+### ⚠️ Likely slip: still sending `data=request.get('body')`
+
+It's easy to add the `body = swap_ids(...)` line and leave the request line as it was in Part 1:
+```python
+body = swap_ids(request.get('body'), id_map)
+response = requests.request(request['method'], url, headers=request['headers'], data=request.get('body'))   # <- old line
+```
+If you do, here's how to find it with the debugger, without guessing.
+
+**Run it. Output (real):**
+```
+Request 0: Expected 200
+Request 1: Expected 200
+Request 2: Unexpected 400, expected 200
+Request 3: Expected 200
+Request 4: Expected 200
+Request 5: Expected 200
+```
+**Read the pattern before touching anything:** 3–5 are fixed, but 2 still fails. In Pause 4 the IDs for
+3–5 were in the **URL**. Request 2's ID is in the **body**. So the URL swap works and the body swap doesn't.
+
+**Pause A: what did request 2 actually send?**
+**Do:** red dot on the `if response.status_code == response_code:` line, condition `i == 2`, Debug Python File.
+
+**DEBUG CONSOLE: start from the error, same as Pause 1:**
+```
+>>> response.json()['error']['message']
+"No such customer: 'cus_7aOWdO54yUSmHn0'"
+```
+That's the **old** ID from the file, so the swap didn't reach Stripe. Next question: did the swap work at all?
+
+**Put these three in WATCH** (real values):
+
+| Watch | Value | Meaning |
+|---|---|---|
+| `body` | `amount=123&currency=usd&customer=cus_Vlp6eA81GJLaBn` | the swap **worked**: our new ID |
+| `request.get('body')` | `...&customer=cus_7aOWdO54yUSmHn0` | the original from the file: old ID |
+| `response.request.body` | `...&customer=cus_7aOWdO54yUSmHn0` | what was **actually sent**: old ID |
+
+- `response.request` is the request object that `requests` really sent, and `.body` is its body. It's the
+  ground truth: no guessing about what went over the wire.
+- `body` is right, but what was sent matches `request.get('body')`. So the swapped `body` never reached
+  the call.
+
+**Do:** look at the `requests.request(...)` line. It says `data=request.get('body')`, not `data=body`.
+
+**Say:** "The swap works, because `body` has our ID. But `response.request.body`, which is what was actually
+sent, still has the old one, and it equals `request.get('body')`. So the call still passes the original body.
+I computed `body` and never used it."
+
+**Fix (one change):** `data=request.get('body')` → `data=body`. Rerun → all 6 Expected (below).
+
+**Why it only broke request 2:** the URL was swapped inline inside the f-string (`swap_ids(request['url'], ...)`),
+so it was used automatically. The body was swapped into a **new variable**, and a new variable does
+nothing until you pass it in.
+
 ### Prove it
+
 Use breakpoint `i == 2`: VARIABLES `body` now shows `customer=cus_<ours>`. Output (real):
+
 ```
 Request 0: Expected 200
 ...
 Request 5: Expected 200
 ```
+
 Rerun on `requestlog-charges.json` too: still 3 Expected (nothing to swap, so behaviour is unchanged).
 
 **Say:** "Requests depend on IDs from earlier responses. I map each logged ID to the one I actually got
