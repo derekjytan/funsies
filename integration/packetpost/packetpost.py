@@ -1,74 +1,92 @@
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+
 import requests
 
-'''
-{'packages': [{'id': 'pkg_001', 'description': 'Books', 'weight_kg': 1.2}, {'id': 'pkg_002', 'description': 'Coffee beans', 'weight_kg': 0.8}, {'id': 'pkg_003', 'description': 'Monitor', 'weight_kg':5.4}], 'next_cursor': 'page_b', 'total_count': 7}
-'''
+BASE_URL = os.environ.get(
+    "PACKETPOST_BASE_URL", "http://localhost:8000/api/v1/exercises/packetpost"
+)
+TOKEN = os.environ.get("PACKETPOST_TOKEN", "")
+s = requests.Session()
+s.headers["Authorization"] = f"Bearer {TOKEN}"
 
-BASE = "http://127.0.0.1:12113/api/v1/exercises/packetpost"
-HEADERS = {"Authorization": "Bearer practice-token"}
 
-# response = requests.get(f"{BASE}/packages", headers=HEADERS)
-# print(response.status_code)
-# print(response.json())
+def main():
+    # This local example checks that your starter runs. No API request is made.
+    example = json.loads('{"message": "PacketPost starter is ready."}')
+    print(example["message"])
 
-# part 1 
-packages = []
-cursor = None
-print("Package Description Weight")
-while True:
-    response = requests.get(f"{BASE}/packages", headers=HEADERS, params={"cursor": cursor})
+    # Begin your solution here when your interviewer provides the task.
+    # Part 1: page through every package
+    packages = []
+    cursor = None
+
+    while True:
+        response = s.get(f"{BASE_URL}/packages", params={"cursor": cursor})
+        data = response.json()
+        for p in data["packages"]:
+            print(p["id"], p["description"], p["weight_kg"])
+            packages.append(p)
+        cursor = data["next_cursor"]
+        if cursor is None:
+            break
+    # can add fetched, API says {data['total_count;]}
+    print(f"{len(packages)} packages fetched, api says {data['total_count']}")
+
+    # part 2: for every package, create a shipping label
+    labels = {}
+    # costs added for part 4
+    costs = {}
+    for package in packages:
+        response = s.post(f"{BASE_URL}/packages/{package['id']}/label", json={})
+        data = response.json()
+        print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+        labels[package['id']] = data['shipping_label_id']
+        costs[package['id']] = data['shipping_cost_cents']
+    # not needed for this part 2 
+    print(f"{len(labels)} labels created")
+
+    # part 3: ship every package with the shipping label 
+    # for this step, we should built it out as we go like just 
+    # doing status 200 and then else response.status_code to see 
+    # what fails 
+    # then add code to handle the failures as we go
+    for package in packages:
+        pid = package['id']
+        body = {'shipping_label_id': labels[package['id']]}
+        while True:
+            response = s.post(f"{BASE_URL}/packages/{pid}/ship", json=body)
+            data = response.json()
+            if response.status_code == 200:
+                print(f"{pid} {data['tracking_number']}")
+                break
+            if response.status_code == 409:
+                quote = s.get(f"{BASE_URL}/packages/{pid}/carrier_quote").json()
+                # resend the request with quote_id from that response
+                body['quote_id'] = quote['quote_id']
+            elif response.status_code == 410:
+                label = s.post(f"{BASE_URL}/packages/{pid}/label", json={}).json()
+                labels[pid] = label['shipping_label_id']
+                costs[pid] = label['shipping_cost_cents']
+                body['shipping_label_id'] = labels[pid]
+            elif response.status_code == 429:
+                time.sleep(int(response.headers['Retry-After']))
+            else:
+                # print(response.status_code, response.json())
+                break
+
+    # part 4: submit the manifest with the cost of the labels actually shipped
+    manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}
+    response = s.post(f"{BASE_URL}/manifests", json=manifest)
     data = response.json()
-
-    for package in data["packages"]:
-        print(f"{package['id']} {package['description']} {package['weight_kg']} kg")
-        packages.append(package)
-    
-    cursor = data["next_cursor"]
-    if cursor is None:
-        break
-print(f"{len(packages)} packages fetched")
-
-# part 2
-labels = {}
-for package in packages:
-    response = requests.post(f"{BASE}/packages/{package['id']}/label", headers=HEADERS, json={})
-    label = response.json()
-    print(f"{label['shipping_label_id']} {label['carrier']} {label['shipping_cost_cents']}")
-    labels[package["id"]] = label["shipping_label_id"]
-print(f"{len(labels)} labels created")
-
-
-# part 3
-batch = []
-for package_id, label_id in labels.items():
-    batch.append({"id": package_id, "shipping_label_id": label_id})
-
-response = requests.post(f"{BASE}/batch/ship", headers=HEADERS, json={"packages": batch})
-print(response.status_code)
-if response.status_code != 200:
-    print(f"Error: {response.json()['message']}")
-
-# bonus
-for package in packages:
-    # step 1: get shipping info
-    response = requests.get(f"{BASE}/packages/{package['id']}/shipping", headers=HEADERS)
-    shipping = response.json()
-    print(f"{shipping['shipping_id']} {shipping['carrier']} {shipping['shipping_cost_cents']}")
-
-    # step 2: create the shipment
-    body = {"package_id": package["id"], "shipping_id": shipping["shipping_id"]}
-    response = requests.post(f"{BASE}/shipments", headers=HEADERS, json=body)
-
-    # step 3: on 409, follow the instructions in the error and retry
-    if response.status_code == 409:
-        error = response.json()
-        print(f"Error: {error['message']}")
-        token_response = requests.get(f"{BASE}{error['recovery_path']}", headers=HEADERS)
-        field = error["required_field"]
-        body[field] = token_response.json()[field]
-        response = requests.post(f"{BASE}/shipments", headers=HEADERS, json=body)
-
-    if response.status_code == 201:
-        print(f"Shipment created: {response.json()['shipment_id']}")
+    if response.status_code == 200:
+        print(data['manifest_id'])
     else:
-        print(f"Error: {response.json()['message']}")
+        print(response.status_code, data['error']['message'])
+    
+
+if __name__ == "__main__":
+    main()

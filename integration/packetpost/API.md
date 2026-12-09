@@ -1,53 +1,213 @@
-# PacketPost practice API
+# PacketPost API
 
-All paths below are relative to `http://127.0.0.1:12113/api/v1/exercises/packetpost`. Use `Authorization: Bearer practice-token`. All responses are JSON. This mock uses invented package records, cursor strings, status codes where not specified, and error messages. Main endpoint names and request/response fields follow the Java source.
+Base URL: `http://localhost:8000/api/v1/exercises/packetpost`
 
-## GET /packages
+All endpoints under the base URL need this header:
 
-Optional query parameter: `cursor`, an opaque string from the previous response. Omit for the first page.
+```
+Authorization: Bearer <your API token>
+```
 
-Example response (shortened):
+Request and response bodies are JSON. Amounts are integers in cents.
+
+## Errors
+
+Every error response has this shape:
 
 ```json
 {
-  "packages": [{"id":"pkg_001","description":"Books","weight_kg":1.2}],
-  "next_cursor":"page_b",
-  "total_count":7
+  "error": {
+    "type": "invalid_request_error",
+    "message": "A human readable explanation of what went wrong."
+  }
 }
 ```
 
-The actual mock returns pages of up to 3 packages. On the final page, `next_cursor` is null.
+Read the `message`. It often tells you what to do next.
 
-## POST /packages/{id}/label
+| Status | Meaning |
+|---|---|
+| 400 | The request was malformed or referenced something invalid |
+| 401 | Missing or invalid API token |
+| 404 | The resource or URL does not exist |
+| 409 | The request conflicts with the current state of the resource |
+| 410 | The resource you referenced is no longer valid |
+| 422 | The request was well formed but failed validation |
+| 207 | Multi-status: some entries in a batch failed. Check each result |
+| 429 | Too many requests. Check the `Retry-After` response header |
 
-Request body: `{}`. Returns HTTP 200 and a label:
+---
+
+## Packages
+
+### `GET /packages`
+
+Lists packages waiting to ship, one page at a time, oldest first.
+
+Query parameters (both optional):
+
+| Name | Description |
+|---|---|
+| `cursor` | Where the page starts. Leave it out to get the first page. |
+| `limit` | Page size, 1 to 10. Defaults to 7. |
+
+Response:
 
 ```json
-{"shipping_label_id":"label_001","carrier":"UPS","shipping_cost_cents":550}
+{
+  "packages": [
+    {
+      "id": "pkg_001",
+      "description": "Ceramic coffee mugs (set of 4)",
+      "weight_kg": 3.2,
+      "destination_country": "US",
+      "status": "pending"
+    }
+  ],
+  "total_count": 23,
+  "next_cursor": "b2Zmc2V0Ojc"
+}
 ```
 
-## POST /batch/ship
+`next_cursor` is the cursor for the next page, or `null` on the last page.
 
-Request body:
+### `GET /packages/{package_id}`
+
+Returns one package object.
+
+---
+
+## Shipping
+
+### `POST /packages/{package_id}/label`
+
+Creates a shipping label for a package. Send an empty JSON object as the body.
+Each call creates a new label.
+
+Response:
 
 ```json
-{"packages":[{"id":"pkg_001","shipping_label_id":"label_001"}]}
+{
+  "shipping_label_id": "lbl_0001a1b2",
+  "package_id": "pkg_001",
+  "carrier": "UPS",
+  "shipping_cost_cents": 1172
+}
 ```
 
-Send all packages and their matching labels in one request. Returns HTTP 200 with `shipped_count` and a list of shipped package IDs. A wrong ID, missing label or duplicate package is an error.
+### `GET /packages/{package_id}/carrier_quote`
 
-## Bonus variant (simulated from chat description)
+Gets a carrier quote for a package.
 
-### GET /packages/{id}/shipping
+Response:
 
-Returns `{ "shipping_id": "shipping_001", "carrier": "UPS", "shipping_cost_cents": 550 }`.
+```json
+{
+  "quote_id": "qt_0002c3d4",
+  "package_id": "pkg_004",
+  "carrier": "UPS",
+  "destination_country": "CA",
+  "valid_for_seconds": 300
+}
+```
 
-### POST /shipments
+### `POST /packages/{package_id}/ship`
 
-Send `{ "package_id": "pkg_001", "shipping_id": "shipping_001" }`.
+Ships one package with a label.
 
-Success: HTTP 201 with `shipment_id` and `package_id`.
+Body:
 
-Some packages return HTTP 409 and a JSON error message containing a relative recovery path and a field to add to the retry body. Follow the instructions in the response; the recovery GET returns the required value. Other errors include a JSON `message` and are not automatically retryable. Successful requests are idempotent in the mock.
+| Field | Required | Description |
+|---|---|---|
+| `shipping_label_id` | yes | A label created for this package |
+| `quote_id` | no | A carrier quote for this package |
 
-The bonus endpoint names and recovery payload are illustrative and not verified against the original interview.
+Response:
+
+```json
+{
+  "package_id": "pkg_001",
+  "status": "shipped",
+  "shipping_label_id": "lbl_0001a1b2",
+  "tracking_number": "PP0013F9A2C"
+}
+```
+
+### `POST /batch/ship`
+
+Ships several packages in one request, each with its label.
+
+Body:
+
+```json
+{
+  "packages": [
+    {"id": "pkg_001", "shipping_label_id": "lbl_0001a1b2"},
+    {"id": "pkg_004", "shipping_label_id": "lbl_0004c3d4", "quote_id": "qt_0030e5f6"}
+  ]
+}
+```
+
+| Field (per entry) | Required | Description |
+|---|---|---|
+| `id` | yes | The package to ship |
+| `shipping_label_id` | yes | A label created for this package |
+| `quote_id` | no | A carrier quote for this package |
+
+Each package in the batch succeeds or fails on its own. The response lists a result
+for every entry, in the order you sent them:
+
+```json
+{
+  "results": [
+    {"id": "pkg_001", "status": "shipped", "shipping_label_id": "lbl_0001a1b2",
+     "tracking_number": "PP0013F9A2C"},
+    {"id": "pkg_004", "status": "failed",
+     "error": {"type": "carrier_quote_required", "message": "..."}}
+  ],
+  "shipped_count": 1,
+  "failed_count": 1
+}
+```
+
+The status code is `200` when every package shipped and `207` when at least one failed.
+A batch can hold at most 50 packages.
+
+### `GET /packages/{package_id}/tracking`
+
+Returns tracking info for a shipped package.
+
+---
+
+## Manifests
+
+### `POST /manifests`
+
+Submits the end of day manifest.
+
+Body:
+
+| Field | Description |
+|---|---|
+| `package_ids` | List of package IDs included in the manifest |
+| `total_shipping_cost_cents` | Integer total for the manifest |
+
+Response:
+
+```json
+{
+  "manifest_id": "mf_0040e5f6",
+  "package_count": 23,
+  "total_shipping_cost_cents": 41234,
+  "status": "accepted"
+}
+```
+
+---
+
+## Other endpoints
+
+These exist but you may not need them.
+
+- `GET /carriers`
+- `GET /warehouses`

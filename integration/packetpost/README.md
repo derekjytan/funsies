@@ -1,53 +1,65 @@
-# PacketPost (PacketPoster) — Python integration practice
+# PacketPost (practice copy)
 
-The main three parts are reconstructed from the supplied `PacketPost.java` implementation. They are not verbatim original prompts. A separate bonus variant follows the screenshot describing shipping information and a 409 recovery workflow; its exact endpoints and fields were not supplied and are simulated. No solution code is included.
+A local rebuild of the Stripe integration question whose repo was called
+"data lake". You work against the PacketPost API: page through packages,
+create shipping labels, ship them, and handle the errors the API sends back.
 
-## Setup
+The real round runs against a hosted API. This copy runs a mock of it on
+your machine so you can practice the whole flow, including setup.
 
-```sh
-python -m pip install -r requirements.txt
-python server/packetpost_server.py
+## Setup (do this the way you would on the day, and time it)
+
+Terminal 1, start the API:
+
+```bash
+python3 server/server.py
 ```
 
-In a second terminal, write your code in the empty `packetpost.py` and run `python packetpost.py`.
+It prints a token. In the real interview the interviewer pastes it in the
+Zoom chat.
 
-Local API base URL: `http://127.0.0.1:12113/api/v1/exercises/packetpost`
+Terminal 2, set up your environment and run the starter:
 
-Use header `Authorization: Bearer practice-token`. Send JSON bodies using `Content-Type: application/json`.
-
-The Java source referenced `https://not-a-startup-interview.com/api/v1/exercises/packetpost` with a bearer token. The supplied token is not included, and the remote service was not called. The local service has synthetic packages and simulates the contract. Read [API.md](API.md) for the exact practice API. Restart the server to reset state.
-
-## Part 1: Fetch all packages
-
-Use the packages endpoint. The API returns a page of packages, the total number of packages, and a cursor for the next page. The first request has no cursor; subsequent requests use the previous response's `next_cursor`.
-
-Print the ID, description, and weight (kg) for every package, then print the total number fetched. Handle pagination until all packages have been fetched. A null cursor signals the final page.
-
-Example format:
-
-```text
-Package Description Weight
-pkg_001 Books 1.2 kg
-...
-7 packages fetched
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+export PACKETPOST_TOKEN=<token from terminal 1>   # Windows: set PACKETPOST_TOKEN=...
+python packetpost.py
 ```
 
-## Part 2: Create shipping labels
+You should see `PacketPost starter is ready.`
 
-Extend Part 1. For every fetched package, create a shipping label by sending a POST request to the package's label endpoint with an empty JSON object.
+Before you start Part 1, make one real request and print its status code to
+confirm the token works. A bad token only gives you a generic 401.
 
-Print each returned `shipping_label_id`, `carrier`, and `shipping_cost_cents`. Print the number of labels created. Preserve the relationship between each package ID and its shipping label ID; you will need it in Part 3.
+## The exercise
 
-## Part 3: Batch ship packages
+- `packetpost.py` is the starter. Write your solution there.
+- `API.md` is the API documentation.
+- `parts/` holds the task, one part per file. Open `parts/part1.md` first and
+  only open the next part when the current one works.
+- `python check.py` reports what the server recorded (shipped packages,
+  labels created, manifest). `python check.py --reset` wipes the server data
+  so you can do a clean run without changing your token.
 
-Extend Part 2. Send one POST request to the batch shipping endpoint with all package IDs and their corresponding shipping label IDs. Print the returned HTTP status code. Handle errors rather than silently treating a failed request as success.
+Time budget: 60 minutes including setup. Parts 1 to 3 are the core.
 
-## Bonus variant: shipping info and a 409 retry
+Do not read `server/server.py` while practicing. It gives the answers away.
 
-This is a separate practice exercise based on the chat screenshot, not a requirement inferred from the Java source. Start with the Part 1 pagination code.
+## How close is this to the real question?
 
-1. For each package, fetch shipping information using its package ID (`GET /packages/{id}/shipping`). Print the shipping ID, carrier, and cost.
-2. POST to `/shipments` with the package ID and shipping ID from the preceding requests.
-3. If the response is an error, print its message and follow the recovery instructions. The mock deliberately returns a 409 for selected packages, instructing you to fetch a confirmation token and retry with the token. Do not hardcode which packages need it. Print each successful shipment ID.
-
-See the bonus section of `API.md` for the synthetic API. Use a fresh server for this variant if you previously batch shipped the packages.
+- Confirmed by two real candidates' code: the starter (imports, `BASE_URL`,
+  `PACKETPOST_TOKEN`, a `requests.Session` with the Bearer header),
+  `GET /packages` with cursor pagination (`packages`, `next_cursor`,
+  `total_count`), and `POST /packages/{id}/label` with an empty `{}` body.
+- Confirmed by one candidate: shipping one package at a time with
+  `POST /packages/{id}/ship` and `{"shipping_label_id": ...}`, and a 409 whose
+  message says to call `GET /packages/{id}/carrier_quote` and resend.
+- Confirmed by the other candidate: shipping in bulk with `POST /batch/ship`
+  and `{"packages": [{"id", "shipping_label_id"}]}`. That's the Part 3 variant.
+- Guessed: the 429 and expired-label failures, the batch result format, and
+  Part 4's manifest. Practice them for the habits (read the error, do what it
+  says, retry only what failed), not the exact details.
+- The real `BASE_URL` is a fixed hosted URL. The `PACKETPOST_BASE_URL` override
+  in the starter only exists so this copy can point at localhost.
