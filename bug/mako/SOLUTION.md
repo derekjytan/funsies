@@ -334,13 +334,39 @@ writer, and the decision about `pass` will be right there.
 **Get there (follow the code that produced `source`):**
 1. In the frame you're paused in (`_compile_text`), read upwards: `source, lexer = _compile(template, text, ...)`.
    **Why:** that's where `source` was made.
-2. Cmd+click `_compile`. It does `node = lexer.parse()`, then `source = codegen.compile(node, ...)`.
-3. Cmd+click `compile`, which opens `codegen.py`. The docstring says *"Generate module source code given a
-   parsetree node"*, and the top of the file says *"rendering a parsetree … into module source code."*
-   **That's the code generator.**
-4. Inside it, `printer = PythonPrinter(buf)`. Cmd+click `PythonPrinter`, which opens `pygen.py`: *"utilities for
-   generating and formatting literal Python code."*
-5. One of its methods is `def writeline(self, line)`: *"print a line of python."* **Every generated line goes through it.**
+2. Cmd+click `_compile`. It does `node = lexer.parse()`, then `source = codegen.compile(node, ...)`, then
+   `return source, lexer`.
+
+   **Say:** "`source` comes from `codegen.compile`, so I'll Cmd+click that."
+3. Cmd+click `compile`, which opens `codegen.py`. Read the docstring, then jump to the **bottom** of the function,
+   because that's where it returns `source`:
+   ```python
+   """Generate module source code given a parsetree node,
+     uri, and optional source filename"""
+   ...
+   buf = util.FastEncodingBuffer()
+   printer = PythonPrinter(buf)
+   _GenerateRenderMethod(printer, _CompileContext(...), node)
+   return buf.getvalue()
+   ```
+   **This is the key moment.** Follow the return value backwards:
+   - It returns `buf.getvalue()`, so the generated source is **whatever ends up in `buf`**.
+   - The only thing that gets `buf` is `PythonPrinter(buf)`. `_GenerateRenderMethod` never sees `buf`; it gets the `printer`.
+   - So **the `PythonPrinter` is what writes the source.**
+
+   **Say:** "The function returns `buf.getvalue()`, so the generated source is whatever ends up in `buf`. The only
+   thing handed `buf` is `PythonPrinter(buf)`, so the printer is what writes the source. I'll Cmd+click it."
+4. Cmd+click `PythonPrinter`, which opens `pygen.py`.
+   - The top of the file says *"utilities for generating and formatting literal Python code."*
+   - In `__init__`: `self.stream = stream`, with the comment *"the stream we are writing to"*. That `stream` is our `buf`.
+
+   **Say:** "This confirms it. The printer writes into `buf`, and `buf` becomes `source`."
+5. Scroll down to its methods. `def writeline(self, line)`: *"print a line of python, indenting it according to the
+   current indent level."* It ends with `self.stream.write(...)`, which writes into `buf`.
+   **Every generated line goes through it**, including `if True:`.
+
+   **Say:** "Every line goes through `writeline`. If I pause there when `line` is `if True:`, the Call Stack tells me
+   who wrote it."
 6. Click left of the **first line inside `writeline`** (red dot) → right-click it → Edit Breakpoint → `line == 'if True:'`.
    - **Why a condition here:** `writeline` runs for *every* generated line, even within this one test.
    - **Why that text:** it's copied from the `print(source)` output.
@@ -351,7 +377,8 @@ writer, and the decision about `pass` will be right there.
 |---|---|
 | In `_compile`: `node = lexer.parse()`, then `source = codegen.compile(node, ...)` | Two steps: turn the template into `node`, then turn `node` into Python |
 | Cmd+click `compile` → `codegen.py`. Its docstring: *"Generate module source code given a parsetree node"* | `node` is a **parse tree** (the template split into pieces), and `codegen` writes Python from it |
-| Cmd+click `PythonPrinter` → `pygen.py`: *"utilities for generating and formatting literal Python code"* | The printer is what actually writes the Python text |
+| Bottom of `compile`: `printer = PythonPrinter(buf)` … `return buf.getvalue()` | The source is whatever lands in `buf`, and only the printer was given `buf` |
+| Cmd+click `PythonPrinter` → `pygen.py`: *"utilities for generating and formatting literal Python code"*; `__init__` has `self.stream = stream  # the stream we are writing to` | The printer is what actually writes the Python text, into `buf` |
 | `writeline`'s docstring: *"print a line of python, indenting it according to the current indent level … also adjusts the indentation counter"* | Every generated line goes through `writeline`, and it handles the indentation |
 | Scroll down inside `writeline`: the comment *"see if this line should increase the indentation level"* above `if re.search(r":[ \t]*(?:#.*)?$", line):` | A line ending in `:` (like `if True:`) indents the lines after it. So the next line written is meant to be its body |
 
@@ -595,10 +622,29 @@ Checking the middle means I only have to dig into one half.
 `lambda ` is written (the piece right **before** the missing names), the Call Stack shows the lambda-writing code.
 
 **Get there (find where text is written):**
-1. Cmd+click `ExpressionGenerator` on the `newcode =` line. It sets `self.generator = _ast_util.SourceGenerator(...)`, and
-   its `value()` is `return ''.join(self.generator.result)`. So the output is the joined `result` list.
-2. Cmd+click `SourceGenerator`. Its docstring: *"transform a well formed syntax tree into python sourcecode"*. Just below
-   is `def write(self, x)`, which ends with `self.result.append(x)`. **Every piece of output goes through `write`.**
+1. Cmd+click `ExpressionGenerator` on the `newcode =` line. **Why:** `newcode` comes from it, so it's what made the
+   wrong text. Read `__init__`, then `value()`, because that's what returns the text:
+   ```python
+   def __init__(self, astnode):
+       self.generator = _ast_util.SourceGenerator(' ' * 4)
+       self.generator.visit(astnode)
+
+   def value(self):
+       return ''.join(self.generator.result)
+   ```
+   **This is the key moment.** Follow the return value backwards:
+   - `value()` returns `''.join(self.generator.result)`, so the output is **whatever ends up in `result`**.
+   - `result` belongs to the `SourceGenerator`, so the `SourceGenerator` is what writes the output.
+
+   **Say:** "`value()` just joins `self.generator.result`, so the output is whatever ends up in `result`. That list
+   belongs to the `SourceGenerator`, so I'll Cmd+click it."
+2. Cmd+click `SourceGenerator`, which opens `_ast_util.py`.
+   - Its docstring: *"transform a well formed syntax tree into python sourcecode"*.
+   - `__init__`: `self.result = []`. That's the list `value()` joins.
+   - Just below is `def write(self, x)`, which ends with `self.result.append(x)`.
+
+   **Say:** "This confirms it. `write` appends to `result`, and `result` becomes the output. So **every piece of
+   output goes through `write`**. If I pause there when `x` is `'lambda '`, the Call Stack tells me who wrote it."
 3. Click left of the **first line inside `write`** (red dot) → right-click it → Edit Breakpoint → `x == 'lambda '`.
    - **Why a condition here:** `write` runs for every piece of output.
    - **Why that text:** it's what appears in the output just before the missing names.

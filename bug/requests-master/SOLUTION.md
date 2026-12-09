@@ -126,7 +126,10 @@ treats files.
 1. Cmd+Shift+F `Content-Length`, the header name I just saw in VARIABLES. There's one hit that sets it, in `models.py` (line 454).
 2. Read the lines just above it: `443 length = super_len(data)` and `448 body = data`. Line 448 means the body **is**
    the caller's file object, not a copy.
-3. Cmd+click `super_len` to open `utils.py`:
+3. Cmd+click `super_len` to open `utils.py`. **Why:** `Content-Length` comes from `length`, and `length` comes from
+   `super_len(data)`, so that's how a file gets measured.
+
+   **Say:** "The header comes from `length`, which comes from `super_len`. I'll Cmd+click it to see how it measures a file."
 ```python
  79  if hasattr(o, 'tell'):
  81      current_position = o.tell()

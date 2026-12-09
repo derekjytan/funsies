@@ -170,6 +170,9 @@ anymore (it already returned), so I go back to the test and follow where `exc` c
        exc = Invalid(node, [exc.msg for exc in excs])
    ```
    **That line builds the exception**, so it gets the red dot.
+
+   **Say:** "`exc` came from `validator(...)`, and `validator` is an `All`, so I'll Cmd+click `All`. Its `__call__`
+   is what runs, and this line is where the exception and its messages are built."
 3. Click left of `exc = Invalid(node, [exc.msg for exc in excs])` (red dot). Restart (Cmd+Shift+F5), which reruns
    the same single test.
    It stops here before `asdict` ever runs.
@@ -328,6 +331,11 @@ should match. So I'll follow both calls and see where their paths split."
 1. From the test you just Cmd+clicked into, click left of `result1 = schema.serialize([])` (red dot).
    **Why:** it's the call that gives the wrong value.
 2. **Right-click the ▶ next to `def test_sequence_schema_default` → Debug Test**. It stops on that line.
+
+   **Why F11 from here, every time:** I follow our value, `[]`, into each call it's passed to, until I reach the code
+   that looks at the items. Each layer hands `appstruct` to the next one.
+
+   **Say:** "I'll follow the `[]` down. At each layer I step into the call it's passed to."
 3. F11 (step into) → `SchemaNode.serialize`. Its docstring says *"If `appstruct` is `colander.null`, return the
    serialized value of this node's `default`"*. Our `appstruct` is `[]`, not `null`, so that doesn't apply here.
    F10 down to `cstruct = self.typ.serialize(self, appstruct)` and F11.
