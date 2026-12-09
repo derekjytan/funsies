@@ -183,29 +183,24 @@ while True:
 print(f"{len(packages)} packages fetched, api says {data['total_count']}")
 
 
-# NEW: Part 2: create one label per package.
-# package id -> label id (Part 3 ships with it) and package id -> cost (Part 4 sums it).
-labels = {}
-costs = {}
+# NEW: Part 2: create one label per package. The part only asks to print each label, so
+# nothing is stored yet (Part 3 adds that when it needs the ids).
 for package in packages:
     # NEW: API.md: POST with an empty JSON body. EACH call creates a new label, so call it once
     # per package (Part 3 says not to make more labels than needed).
     response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})
     data = response.json()
     print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
-    labels[package['id']] = data['shipping_label_id']
-    costs[package['id']] = data['shipping_cost_cents']
 ```
 
 ### Why
 
 - `json={}` sends `{}` with a JSON content type, exactly what the docs ask for.
-- `labels` dict: package id → label id. Part 3 needs the label for each package.
-- `costs` dict: package id → cost. Part 4 sums it. Storing it now is cheap, but in the
-  interview you'd only add `costs` once Part 4 asks for it.
+- **Nothing stored yet**: the part only asks to print one line per label. Part 3 is what
+  needs the label ids, so the `labels` dict gets added then (and `costs` in Part 4).
 
-**Say:** "Each call makes a new label, so I create exactly one per package and keep it in
-a dict keyed by package id."
+**Say:** "Each call makes a new label, so I create exactly one per package and print it. I'm not
+storing anything yet, because nothing needs it until Part 3."
 
 ---
 
@@ -249,7 +244,7 @@ Read each message literally. It's the instruction.
 | Status | Message says                                                         | Do                                                 |
 | ------ | -------------------------------------------------------------------- | -------------------------------------------------- |
 | 409    | quote required, call `GET .../carrier_quote`, resend with `quote_id` | get a quote, add `quote_id` to the body, resend    |
-| 410    | label expired, create a new label, resend with the new id            | new label, **update `labels` and `costs`**, resend |
+| 410    | label expired, create a new label, resend with the new id            | new label, **update `labels`**, resend |
 | 429    | wait `Retry-After` seconds, resend the same request                  | `time.sleep(...)`, resend unchanged                |
 
 Only 410 creates a label. That's why `check.py` expects 25 labels (23, plus 2 for the
@@ -305,17 +300,17 @@ print(f"{len(packages)} packages fetched, api says {data['total_count']}")
 
 
 # Part 2: create one label per package.
-# package id -> label id (Part 3 ships with it) and package id -> cost (Part 4 sums it).
+# NEW: Part 3 ships each package with ITS label, so keep package id -> label id. Save it from
+# the response we already have: asking again would create another label (each call makes one).
 labels = {}
-costs = {}
 for package in packages:
     # API.md: POST with an empty JSON body. EACH call creates a new label, so call it once
     # per package (Part 3 says not to make more labels than needed).
     response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})
     data = response.json()
     print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    # NEW: Remember this package's label for the ship call.
     labels[package['id']] = data['shipping_label_id']
-    costs[package['id']] = data['shipping_cost_cents']
 
 
 # NEW: Part 3: ship, and do what each error message says.
@@ -339,11 +334,10 @@ for package in packages:
             quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
             body['quote_id'] = quote['quote_id']
         # NEW: 410: "label expired... create a new label and resend with the new shipping_label_id."
-        # Update labels and costs too: Part 4 needs the cost of the label actually shipped with.
+        # Update labels too, so it always holds the label each package actually ships with.
         elif response.status_code == 410:
             label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
             labels[pid] = label['shipping_label_id']
-            costs[pid] = label['shipping_cost_cents']
             body['shipping_label_id'] = labels[pid]
         # NEW: 429: "Wait the number of seconds given in Retry-After, then resend the same request."
         # Header values are strings, so int().
@@ -362,8 +356,9 @@ for package in packages:
   The loop handles any order of errors.
 - **`body` built once, then changed**: each fix just changes the body (add `quote_id`,
   swap the label), and the top of the loop resends it. That matches "resend this request with...".
-- **410 updates `labels` and `costs`**: Part 4 needs the cost of the label the package
-  _actually shipped with_, which is the new one.
+- **`labels` is added now, inside Part 2's loop**: this is the first part that needs the label ids.
+  Saving them from the response you already have avoids a second call, which would make an extra label.
+- **410 updates `labels`**: so it always holds the label the package _actually shipped with_.
 - **`int(...)` on Retry-After**: headers are strings.
 - **`else: print + break`**: if an error has no rule, show it and move on instead of looping forever.
 
@@ -411,7 +406,6 @@ while to_send:
         elif result['error']['type'] == 'label_expired':
             label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
             labels[pid] = label['shipping_label_id']
-            costs[pid] = label['shipping_cost_cents']
             entry['shipping_label_id'] = labels[pid]
             retry.append(entry)
         else:
@@ -434,7 +428,8 @@ Why:
 ### Read
 
 `total_shipping_cost_cents` = the sum of costs **of the label each package actually shipped with**.
-That's why 410 overwrote `costs[pid]`.
+So keep each label's cost as you create it in Part 2, and overwrite it in Part 3's 410 branch, because
+that's when a package gets a new (different) label.
 
 ### Write
 
@@ -483,8 +478,10 @@ print(f"{len(packages)} packages fetched, api says {data['total_count']}")
 
 
 # Part 2: create one label per package.
-# package id -> label id (Part 3 ships with it) and package id -> cost (Part 4 sums it).
+# Part 3 ships each package with ITS label, so keep package id -> label id. Save it from
+# the response we already have: asking again would create another label (each call makes one).
 labels = {}
+# NEW: Part 4 totals the cost of each label, so keep package id -> cost next to it.
 costs = {}
 for package in packages:
     # API.md: POST with an empty JSON body. EACH call creates a new label, so call it once
@@ -492,7 +489,9 @@ for package in packages:
     response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})
     data = response.json()
     print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    # Remember this package's label for the ship call.
     labels[package['id']] = data['shipping_label_id']
+    # NEW: And its cost, for the manifest total.
     costs[package['id']] = data['shipping_cost_cents']
 
 
@@ -517,10 +516,12 @@ for package in packages:
             quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
             body['quote_id'] = quote['quote_id']
         # 410: "label expired... create a new label and resend with the new shipping_label_id."
-        # Update labels and costs too: Part 4 needs the cost of the label actually shipped with.
+        # Update labels too, so it always holds the label each package actually ships with.
         elif response.status_code == 410:
             label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
             labels[pid] = label['shipping_label_id']
+            # NEW: The new label has its own cost, and Part 4 must total the label the
+            # package actually shipped with, so overwrite the old one.
             costs[pid] = label['shipping_cost_cents']
             body['shipping_label_id'] = labels[pid]
         # 429: "Wait the number of seconds given in Retry-After, then resend the same request."
@@ -535,7 +536,7 @@ for package in packages:
 
 # NEW: Part 4: manifest.
 # total_shipping_cost_cents = the cost of the label each package ACTUALLY shipped with.
-# That's why Part 3's 410 branch overwrote costs[pid]. list(labels) = the package ids.
+# That's why the 410 branch overwrites costs[pid]. list(labels) = the package ids.
 manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}
 response = requests.post(f"{BASE_URL}/manifests", headers=HEADERS, json=manifest)
 data = response.json()
@@ -611,8 +612,10 @@ print(f"{len(packages)} packages fetched, api says {data['total_count']}")
 
 
 # Part 2: create one label per package.
-# package id -> label id (Part 3 ships with it) and package id -> cost (Part 4 sums it).
+# Part 3 ships each package with ITS label, so keep package id -> label id. Save it from
+# the response we already have: asking again would create another label (each call makes one).
 labels = {}
+# Part 4 totals the cost of each label, so keep package id -> cost next to it.
 costs = {}
 for package in packages:
     # NEW: skip packages that already shipped on an earlier run. Rerunning showed a label
@@ -625,7 +628,9 @@ for package in packages:
     response = requests.post(f"{BASE_URL}/packages/{package['id']}/label", headers=HEADERS, json={})
     data = response.json()
     print(f"{package['id']} {data['shipping_label_id']} {data['carrier']} {data['shipping_cost_cents']}")
+    # Remember this package's label for the ship call.
     labels[package['id']] = data['shipping_label_id']
+    # And its cost, for the manifest total.
     costs[package['id']] = data['shipping_cost_cents']
 
 
@@ -655,10 +660,12 @@ for package in packages:
             quote = requests.get(f"{BASE_URL}/packages/{pid}/carrier_quote", headers=HEADERS).json()
             body['quote_id'] = quote['quote_id']
         # 410: "label expired... create a new label and resend with the new shipping_label_id."
-        # Update labels and costs too: Part 4 needs the cost of the label actually shipped with.
+        # Update labels too, so it always holds the label each package actually ships with.
         elif response.status_code == 410:
             label = requests.post(f"{BASE_URL}/packages/{pid}/label", headers=HEADERS, json={}).json()
             labels[pid] = label['shipping_label_id']
+            # The new label has its own cost, and Part 4 must total the label the
+            # package actually shipped with, so overwrite the old one.
             costs[pid] = label['shipping_cost_cents']
             body['shipping_label_id'] = labels[pid]
         # 429: "Wait the number of seconds given in Retry-After, then resend the same request."
@@ -673,7 +680,7 @@ for package in packages:
 
 # Part 4: manifest.
 # total_shipping_cost_cents = the cost of the label each package ACTUALLY shipped with.
-# That's why Part 3's 410 branch overwrote costs[pid]. list(labels) = the package ids.
+# That's why the 410 branch overwrites costs[pid]. list(labels) = the package ids.
 manifest = {"package_ids": list(labels), "total_shipping_cost_cents": sum(costs.values())}
 response = requests.post(f"{BASE_URL}/manifests", headers=HEADERS, json=manifest)
 data = response.json()

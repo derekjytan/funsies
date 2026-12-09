@@ -45,7 +45,6 @@ def submit_query(sql):
     # Parts 4 and 5 need the query_id to poll and fetch results.
     return response.json()["query_id"]
 
-
 # Exactly the prompt's query.
 SQL = """SELECT merchant_id, merchant_name, owner_email, total_amount, currency, created_at
 FROM payments
